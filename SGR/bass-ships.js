@@ -5,6 +5,42 @@
     const launchWindow = 36000;
     const travelTime = 9000;
     const maxPitchError = 38;
+    const shipGap = 5;
+
+    function freePositions(ship, placed, width) {
+        const margin = ship.width / 2 + shipGap;
+        let ranges = [[margin, width - margin]];
+        for (const other of placed) {
+            const verticallyClear = ship.offset + ship.height + shipGap <= other.ship.offset ||
+                other.ship.offset + other.ship.height + shipGap <= ship.offset;
+            if (verticallyClear) continue;
+            const gap = (ship.width + other.ship.width) / 2 + shipGap;
+            const start = other.x - gap;
+            const end = other.x + gap;
+            ranges = ranges.flatMap(([left, right]) => {
+                if (end <= left || start >= right) return [[left, right]];
+                const remaining = [];
+                if (left < start) remaining.push([left, start]);
+                if (end < right) remaining.push([end, right]);
+                return remaining;
+            });
+        }
+        return ranges.filter(([left, right]) => left <= right);
+    }
+
+    function choosePosition(ranges, preferred) {
+        if (preferred !== null) {
+            const candidates = ranges.map(([left, right]) => Math.max(left, Math.min(right, preferred)));
+            return candidates.reduce((best, x) => Math.abs(x - preferred) < Math.abs(best - preferred) ? x : best);
+        }
+        const room = ranges.reduce((total, [left, right]) => total + right - left, 0);
+        let offset = Math.random() * room;
+        for (const [left, right] of ranges) {
+            if (offset <= right - left) return left + offset;
+            offset -= right - left;
+        }
+        return ranges.at(-1)[1];
+    }
 
     function createGame(notes, finishRound) {
         const difficulty = document.getElementById('ship-difficulty');
@@ -18,6 +54,7 @@
             return { pitch: note.freq, label: `${string.replace('번줄', '번 줄')} ${name.replace('높은 ', '').split('/')[0].replace('#', '♯')}` };
         });
         let fleet, pool, hits, missed, launched, elapsed, nextLaunch, interval, fleetSize;
+        let previousWidth = 0, previousHeight = 0;
         let phase = 'ready', lastFrame, lastPitch, heldPitch, heldSensitivity, quietSince, playedNote, stableSince;
 
         function showScore() {
@@ -52,17 +89,61 @@
 
             const ship = document.createElement('div');
             ship.className = 'ship-target';
-            const lane = launched % 3;
-            ship.setAttribute('data-lane', String(lane));
             ship.setAttribute('aria-label', note.label);
             const label = document.createElement('span');
             label.innerText = note.label;
             ship.appendChild(label);
-            const x = (lane + .5) / 3;
-            ship.style.left = `${x * 100}%`;
             targets.appendChild(ship);
-            fleet.push({ pitch: note.pitch, x, launchedAt: elapsed, node: ship, offset: 0 });
+            fleet.push({ pitch: note.pitch, x: null, launchedAt: elapsed, node: ship, offset: 0 });
             launched++;
+        }
+
+        function placeFleet(width, compact = false) {
+            const placed = [];
+            for (const ship of fleet) {
+                const ranges = freePositions(ship, placed, width);
+                if (!ranges.length) return null;
+                const preferred = ship.x === null ? null : ship.x * width;
+                const x = compact ? ranges[0][0] : choosePosition(ranges, preferred);
+                placed.push({ ship, x });
+            }
+            return placed;
+        }
+
+        function positionFleet() {
+            const width = field.clientWidth;
+            const height = field.clientHeight;
+            if (!width || !height) return;
+            const resized = width !== previousWidth || height !== previousHeight;
+            const place = resized || fleet.some(ship => ship.x === null);
+            previousWidth = width;
+            previousHeight = height;
+            for (const ship of fleet) {
+                if (place) {
+                    ship.width = ship.node.offsetWidth;
+                    ship.height = ship.node.offsetHeight;
+                }
+                const progress = (elapsed - ship.launchedAt) / travelTime;
+                ship.offset = progress * Math.max(0, height - ship.height - 38);
+            }
+            if (place) {
+                let placed = placeFleet(width);
+                let shift = 0;
+                if (!placed) {
+                    placed = placeFleet(width, true);
+                    if (placed) {
+                        const edge = Math.max(...placed.map(({ ship, x }) => x + ship.width / 2));
+                        shift = Math.random() * Math.max(0, width - edge - shipGap);
+                    }
+                }
+                // For extreme zoom levels where the full fleet physically cannot fit, keep every label within the board.
+                for (const { ship, x } of placed ?? fleet.map(ship => ({ ship, x: (ship.x ?? Math.random()) * width }))) {
+                    const half = Math.min(width, ship.width) / 2;
+                    ship.x = Math.max(half, Math.min(width - half, x + shift)) / width;
+                    ship.node.style.left = `${ship.x * 100}%`;
+                }
+            }
+            for (const ship of fleet) ship.node.style.transform = `translate(-50%, ${ship.offset}px)`;
         }
 
         function start(now) {
@@ -70,6 +151,7 @@
             if (phase === 'ready') {
                 interval = launchWindow / (fleetSize - 1);
                 launch();
+                positionFleet();
                 nextLaunch = interval;
             }
             phase = 'playing';
@@ -99,7 +181,7 @@
             const width = field.clientWidth;
             const height = field.clientHeight;
             const origin = height - 17;
-            const dx = (ship.x - .5) * width;
+            const dx = ((ship.x ?? .5) - .5) * width;
             const dy = ship.offset + ship.node.offsetHeight / 2 - origin;
             const wave = document.createElement('div');
             wave.className = 'ship-wave';
@@ -151,7 +233,6 @@
             if (phase !== 'playing') return;
             elapsed += Math.min(100, Math.max(0, now - lastFrame));
             lastFrame = now;
-            const height = field.clientHeight;
             for (const ship of [...fleet]) {
                 const progress = (elapsed - ship.launchedAt) / travelTime;
                 if (progress >= 1) {
@@ -160,15 +241,13 @@
                     showScore();
                     finishIfResolved();
                     if (phase === 'over') return;
-                } else {
-                    ship.offset = progress * Math.max(0, height - ship.node.offsetHeight - 38);
-                    ship.node.style.transform = `translate(-50%, ${ship.offset}px)`;
                 }
             }
             if (elapsed >= nextLaunch && launched < fleetSize) {
                 launch();
                 nextLaunch = launched * interval;
             }
+            positionFleet();
             acceptPitch(pitch, rms, now, sensitivity);
         }
 
