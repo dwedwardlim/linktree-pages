@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>신비아파트 기타 연습</title>
     <link rel="stylesheet" href="clementine.css?v=20261127-sections">
+    <link rel="stylesheet" href="bass-ships.css?v=20261129">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
         
@@ -390,6 +391,7 @@
         <div class="mode-btn-group" id="base-sub-menu" style="display: none;">
             <button class="mode-btn btn-purple" id="mode-base-c-btn">🎹 C 음계 (흰건반) 외우기 (10문제)</button>
             <button class="mode-btn btn-pink" id="mode-base-chromatic-btn">🎶 12음 (샵/플랫 포함) 외우기 (10문제)</button>
+            <button class="mode-btn btn-teal" id="mode-base-ships-btn">⛵ 음파 게임</button>
             <button class="mode-btn btn-gray" id="base-sub-back-btn">⬅️ 이전으로</button>
         </div>
     </div>
@@ -417,6 +419,26 @@
         <div id="right-panel">
             <div id="clem-parts" class="clem-parts" role="group" aria-label="연습 구간 선택"></div>
             <div id="practice-content">
+            <section id="bass-ship-panel" aria-label="음파 게임 경기장">
+                <div class="ship-hud">
+                    <div class="ship-level">
+                        <label for="ship-difficulty">난이도</label>
+                        <select id="ship-difficulty">
+                            <option value="easy">쉬움 · 15척</option>
+                            <option value="normal" selected>보통 · 20척</option>
+                            <option value="hard">어려움 · 25척</option>
+                        </select>
+                    </div>
+                    <div class="ship-stat"><span>맞힌 배</span><output id="ship-score">0 / 20</output></div>
+                    <div class="ship-stat"><span>놓친 배</span><output id="ship-missed">0</output></div>
+                </div>
+                <div id="ship-sea" aria-label="배가 내려오는 바다">
+                    <div class="ship-lanes" aria-hidden="true"></div>
+                    <div id="ship-targets"></div>
+                    <div id="ship-effects" aria-hidden="true"></div>
+                    <div class="ship-player" aria-hidden="true"><span>♪</span></div>
+                </div>
+            </section>
             <div id="fretboard-container">
                 <img id="board-img" src="fret.jpeg" alt="지판 이미지">
                 <div id="red-dot"></div>
@@ -475,6 +497,7 @@
 
     <script src="clementine.js?v=20261127-sections"></script>
     <script src="doremi.js"></script>
+    <script src="bass-ships.js?v=20261129"></script>
     <script>
         // --- 1. 베이스 연습 전용 X 좌표 (fretboard.jpeg): 0~12프렛 ---
         const bassFretXPositions = [
@@ -738,6 +761,10 @@
         function isMelodyMode() { return currentMode === 'clementine' || currentMode === 'doremi'; }
         function initMode(mode) {
             if (clementineLesson) clementineLesson.stop();
+            if (currentMode === 'base-ships') {
+                bassShipGame.pause();
+                stopMicSystem();
+            }
             cancelAdvance();
             sessionVersion++;
             listenRequest++;
@@ -748,12 +775,31 @@
             practiceScreen.classList.toggle('bass-mode', mode === 'base-c' || mode === 'base-chromatic');
             practiceScreen.classList.toggle('chord-mode', mode === 'chord');
             practiceScreen.classList.toggle('clementine-mode', isMelodyMode());
-            document.getElementById('fretboard-container').style.display = mode === 'chord' || isMelodyMode() ? 'none' : 'block';
+            const shipMode = mode === 'base-ships';
+            practiceScreen.classList.toggle('ship-mode', shipMode);
+            document.getElementById('fretboard-container').style.display = mode === 'chord' || isMelodyMode() || shipMode ? 'none' : 'block';
             document.getElementById('chord-panel').style.display = mode === 'chord' ? 'block' : 'none';
-            debugFreq.style.display = mode === 'chord' || isMelodyMode() ? 'none' : 'block';
+            debugFreq.style.display = mode === 'chord' || isMelodyMode() || shipMode ? 'none' : 'block';
             retryBtn.innerText = mode === 'chord' ? '🔄 다시 시도하기' : '🔄 같은 음 다시 치기';
 
-            if (isMelodyMode()) {
+            if (shipMode) {
+                homeScreen.style.display = 'none';
+                practiceScreen.style.display = 'flex';
+                progressTag.style.display = 'none';
+                noteDisplay.innerText = '음파 게임';
+                characterImg.src = 'shinbi_1.png';
+                characterArea.classList.remove('bounce');
+                isCorrect = false;
+                bassShipGame.reset();
+                retryBtn.style.display = nextBtn.style.display = 'none';
+                startListenBtn.disabled = false;
+                startListenBtn.style.display = 'block';
+                startListenBtn.innerText = '🎸 게임 시작';
+                micReconnectBtn.disabled = false;
+                micInputStatus.innerText = '게임 시작을 누르면 마이크를 연결해요.';
+                setStatus('배에 적힌 줄의 음을 기타로 연주하세요.', 'status-wait');
+                return;
+            } else if (isMelodyMode()) {
                 progressTag.style.display = 'block';
                 homeScreen.style.display = 'none';
                 practiceScreen.style.display = 'flex';
@@ -794,6 +840,7 @@
 
         function showHomeScreen() {
             if (clementineLesson) clementineLesson.stop();
+            if (currentMode === 'base-ships') bassShipGame.reset();
             cancelAdvance();
             sessionVersion++;
             listenRequest++;
@@ -876,6 +923,11 @@
             setStatus(currentMode === 'song' ? "다음 음을 연주해주세요 🎸" : "기타 소리를 듣고 있어요 🎸", "status-listen");
             startListenBtn.style.display = "none";
             if (isMelodyMode()) clementineLesson.listeningStarted();
+            if (currentMode === 'base-ships') {
+                bassShipGame.start(performance.now());
+                micReconnectBtn.disabled = false;
+                setStatus('배에 적힌 음을 연주하면 음파가 나가요.', 'status-listen');
+            }
 
             if (currentMode === 'chord') {
                 resetChordAttempt();
@@ -892,10 +944,14 @@
             resetChordAttempt();
             micLevel.value = 0;
             micInputStatus.innerText = '마이크 입력이 일시 정지되어 있어요.';
-            if (!currentMode || isCorrect) return;
+            if (!currentMode || isCorrect || (currentMode === 'base-ships' && bassShipGame.phase === 'over')) return;
             startListenBtn.style.display = 'block';
             startListenBtn.disabled = false;
             startListenBtn.innerText = '🎧 소리 듣기 다시 시작';
+            if (currentMode === 'base-ships') {
+                bassShipGame.pause();
+                startListenBtn.innerText = bassShipGame.phase === 'paused' ? '▶ 게임 계속하기' : '🎸 게임 시작';
+            }
             setStatus(message, 'status-wait');
         }
 
@@ -1017,6 +1073,12 @@
 
         document.getElementById('mode-base-c-btn').addEventListener('click', () => initMode('base-c'));
         document.getElementById('mode-base-chromatic-btn').addEventListener('click', () => initMode('base-chromatic'));
+        document.getElementById('mode-base-ships-btn').addEventListener('click', () => {
+            if (bassShipGame) initMode('base-ships');
+        });
+        document.getElementById('ship-difficulty').addEventListener('change', () => {
+            if (currentMode === 'base-ships' && !document.getElementById('ship-difficulty').disabled) initMode('base-ships');
+        });
 
         document.getElementById('back-home-btn').addEventListener('click', showHomeScreen);
 
@@ -1180,7 +1242,9 @@
             chordAnalyser = null;
             if (context && context.state !== 'closed') context.close().catch(() => {});
             micLevel.value = 0;
-            micInputStatus.innerText = '소리 듣기 시작을 누르면 마이크를 연결해요.';
+            if (currentMode === 'base-ships') {
+                micInputStatus.innerText = bassShipGame.phase === 'paused' ? '계속하기를 누르면 마이크를 연결해요.' : '시작 버튼을 누르면 마이크를 연결해요.';
+            } else micInputStatus.innerText = '소리 듣기 시작을 누르면 마이크를 연결해요.';
             startListenBtn.disabled = false;
         }
 
@@ -1190,7 +1254,8 @@
             listenRequest++;
             isListening = false;
             stopMicSystem();
-            prepareNote();
+            if (currentMode === 'base-ships') bassShipGame.pause();
+            else prepareNote();
             startAutoListen();
         });
 
@@ -1454,6 +1519,11 @@
                 }
 
                 let pitch = autoCorrelate(buffer, audioContext.sampleRate);
+                if (currentMode === 'base-ships') {
+                    bassShipGame.update(now, pitch, rms, inputSensitivity);
+                    if (audioContext) animationFrame = requestAnimationFrame(updatePitch);
+                    return;
+                }
                 if (isMelodyMode()) {
                     // Lowering sensitivity must not turn a held note into a new pluck.
                     // This extra reading is for release only; matching uses the current setting.
@@ -1501,6 +1571,16 @@
             feedback: setStatus,
             isListening: () => isListening,
             sensitivity: () => inputSensitivity
+        }) : null;
+        const bassShipGame = window.BassShips ? window.BassShips.createGame(baseAllNotes, (hits, missed) => {
+            isListening = false;
+            listenRequest++;
+            stopMicSystem();
+            const message = `게임 끝! ${hits + missed}척 중 ${hits}척을 맞혔어요.`;
+            setStatus(message, 'status-success');
+            micReconnectBtn.disabled = true;
+            startListenBtn.innerText = '↻ 새 게임';
+            startListenBtn.style.display = 'block';
         }) : null;
     </script>
 </body>
