@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>신비아파트 기타 연습</title>
-    <link rel="stylesheet" href="clementine.css?v=20261127-sections">
+    <link rel="stylesheet" href="clementine.css?v=20261130-songs">
     <link rel="stylesheet" href="bass-ships.css?v=20261129-ocean">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
@@ -382,9 +382,9 @@
 
         <div class="mode-btn-group" id="songs-sub-menu" style="display: none;">
             <h2 class="songs-folder-title">🎵 동요</h2>
-            <button class="mode-btn btn-yellow" id="mode-song-btn">작은별 연주하기 ⭐️</button>
-            <button class="mode-btn btn-green" id="mode-clementine-btn">🎵 클레멘타인 · 4마디씩 따라 치기</button>
-            <button class="mode-btn btn-pink" id="mode-doremi-btn">🎶 도레미송 · 4마디씩 따라 치기</button>
+            <button class="mode-btn btn-yellow" id="mode-song-btn">⭐ 작은별</button>
+            <button class="mode-btn btn-green" id="mode-clementine-btn">🎵 클레멘타인</button>
+            <button class="mode-btn btn-pink" id="mode-doremi-btn">🎶 도레미송</button>
             <button class="mode-btn btn-gray" id="songs-sub-back-btn">⬅️ 이전으로</button>
         </div>
         <!-- 베이스 음 서브 메뉴 -->
@@ -402,13 +402,11 @@
             <button id="back-home-btn">🏠 홈으로</button>
             <div id="progress-tag">문제 1 / 10</div>
             <h1 id="note-display">도 (C)</h1>
-            <select id="clem-section-select" aria-label="연습 구간 선택"></select>
             <section id="clem-neck-panel" aria-label="기타 넥 운지 안내">
                 <div id="clem-neck"></div>
-                <p id="clem-neck-caption" role="status" aria-live="polite"></p>
-                <div class="clem-pages" aria-label="표시할 두 마디 선택">
-                    <button id="clem-page-0" class="clem-page" type="button">앞 2마디 보기</button>
-                    <button id="clem-page-1" class="clem-page" type="button">뒤 2마디 보기</button>
+                <div class="clem-fingering">
+                    <div id="clem-hand" aria-hidden="true"></div>
+                    <p id="clem-neck-caption" role="status"></p>
                 </div>
             </section>
             <div id="character-area">
@@ -417,7 +415,6 @@
         </div>
 
         <div id="right-panel">
-            <div id="clem-parts" class="clem-parts" role="group" aria-label="연습 구간 선택"></div>
             <div id="practice-content">
             <section id="bass-ship-panel" aria-label="음파 게임 경기장">
                 <div class="ship-hud">
@@ -454,12 +451,8 @@
                 </div>
             </div>
 
-            <section id="clementine-panel" aria-label="클레멘타인 멜로디 연습">
-                <div class="clem-heading"><p id="clem-range"></p><span id="clem-counter"></span></div>
-                <h2 id="clem-target" aria-live="polite"></h2>
-                <div id="clementine-score"></div>
-                <p id="clem-feedback" role="status" aria-live="polite"></p>
-                <p class="clem-caption">위 멜로디만 연주해요 · 표준 튜닝 · 카포 없이<br>시범은 원래 리듬, 따라 치기는 시간 제한 없이!<br><span id="clem-attribution"></span></p>
+            <section id="clementine-panel" aria-label="동요 멜로디 연습">
+                <div id="clementine-score" role="region" aria-label="오선보와 TAB" tabindex="0"></div>
             </section>
             </div>
             <div id="practice-controls">
@@ -470,7 +463,7 @@
                 <button id="clem-reset-btn" type="button" hidden>↻ 구간 다시 연습</button>
                 <button id="clem-next-btn" type="button" hidden>다음 4마디 →</button>
             </div>
-            <div class="mic-controls">
+            <div id="practice-mic-controls" class="mic-controls">
                 <span id="mic-input-status" role="status" aria-live="polite">소리 듣기 시작을 누르면 마이크를 연결해요.</span>
                 <meter id="mic-level" min="0" max="1" value="0" aria-label="마이크 입력 크기"></meter>
                 <button id="mic-reconnect-btn" type="button">🎤 마이크 다시 연결</button>
@@ -483,7 +476,7 @@
                 </div>
             </div>
             
-            <div class="btn-group">
+            <div id="practice-actions" class="btn-group">
                 <button id="start-listen-btn" class="action-btn">🎧 소리 듣기 시작</button>
                 <button id="retry-btn" class="action-btn">🔄 같은 음 다시 치기</button>
                 <button id="next-btn" class="action-btn">➡ 다음 음으로</button>
@@ -494,7 +487,7 @@
 
     <div id="debug-freq">인식된 Hz: 0.0</div>
 
-    <script src="clementine.js?v=20261127-sections"></script>
+    <script src="clementine.js?v=20261130-songs"></script>
     <script src="doremi.js"></script>
     <script src="bass-ships.js?v=20261129-ocean"></script>
     <script>
@@ -569,19 +562,6 @@
         }));
 
         const baseAllNotes = [...base6StringNotes, ...base5StringNotes];
-
-        const littleStarMelody = [
-            "도 (C)", "도 (C)", "솔 (G)", "솔 (G)", "라 (A)", "라 (A)", "솔 (G)",
-            "파 (F)", "파 (F)", "미 (E)", "미 (E)", "레 (D)", "레 (D)", "도 (C)",
-            "솔 (G)", "솔 (G)", "파 (F)", "파 (F)", "미 (E)", "미 (E)", "레 (D)",
-            "솔 (G)", "솔 (G)", "파 (F)", "파 (F)", "미 (E)", "미 (E)", "레 (D)",
-            "도 (C)", "도 (C)", "솔 (G)", "솔 (G)", "라 (A)", "라 (A)", "솔 (G)",
-            "파 (F)", "파 (F)", "미 (E)", "미 (E)", "레 (D)", "레 (D)", "도 (C)"
-        ];
-        
-        const songData = littleStarMelody.map(noteName => {
-            return scaleData.find(note => note.name === noteName);
-        });
 
         // 코드 연습 데이터
         const chordData = [
@@ -733,6 +713,7 @@
         function clearNightSky() {
             nightOverlay.style.opacity = '0';
             starContainer.innerHTML = '';
+            practiceScreen.classList.remove('star-night');
         }
 
         function createStar() {
@@ -757,7 +738,7 @@
         }
 
         // --- 모드 세팅 ---
-        function isMelodyMode() { return currentMode === 'clementine' || currentMode === 'doremi'; }
+        function isMelodyMode() { return currentMode === 'clementine' || currentMode === 'doremi' || currentMode === 'song'; }
         function initMode(mode) {
             if (clementineLesson) clementineLesson.stop();
             if (currentMode === 'base-ships') {
@@ -774,6 +755,12 @@
             practiceScreen.classList.toggle('bass-mode', mode === 'base-c' || mode === 'base-chromatic');
             practiceScreen.classList.toggle('chord-mode', mode === 'chord');
             practiceScreen.classList.toggle('clementine-mode', isMelodyMode());
+            // Keep keyboard focus in the same order as the visible controls in each mode.
+            const controls = document.getElementById('practice-controls');
+            controls.appendChild(document.getElementById(isMelodyMode() ? 'practice-mic-controls' : 'practice-actions'));
+            if (!isMelodyMode()) {
+                for (const attribute of ['role', 'aria-label', 'aria-valuenow']) progressTag.removeAttribute?.(attribute);
+            }
             const shipMode = mode === 'base-ships';
             practiceScreen.classList.toggle('ship-mode', shipMode);
             document.getElementById('fretboard-container').style.display = mode === 'chord' || isMelodyMode() || shipMode ? 'none' : 'block';
@@ -802,7 +789,8 @@
                 progressTag.style.display = 'block';
                 homeScreen.style.display = 'none';
                 practiceScreen.style.display = 'flex';
-                clementineLesson.enter(mode === 'doremi' ? window.DoremiSong : undefined);
+                const song = mode === 'doremi' ? window.DoremiSong : mode === 'song' ? window.Clementine.littleStar : undefined;
+                clementineLesson.enter(song);
                 return;
             } else if (mode === 'chord') {
                 activeData = shuffledChordRound();
@@ -814,10 +802,6 @@
             } else if (mode === 'open') {
                 boardImg.src = "hall.jpeg";
                 activeData = openStringsData;
-                progressTag.style.display = "none";
-            } else if (mode === 'song') {
-                boardImg.src = "fret.jpeg";
-                activeData = songData;
                 progressTag.style.display = "none";
             } else if (mode === 'base-c') {
                 boardImg.src = "fretboard.jpeg";
@@ -919,7 +903,7 @@
             isListening = true;
             correctFrames = 0;
             characterImg.src = "shinbi_2.png"; 
-            setStatus(currentMode === 'song' ? "다음 음을 연주해주세요 🎸" : "기타 소리를 듣고 있어요 🎸", "status-listen");
+            setStatus("기타 소리를 듣고 있어요 🎸", "status-listen");
             startListenBtn.style.display = "none";
             if (isMelodyMode()) clementineLesson.listeningStarted();
             if (currentMode === 'base-ships') {
@@ -1001,28 +985,6 @@
                         startAutoListen();
                     }
                 }, 1200);
-            } 
-            else if (currentMode === 'song') {
-                if (currentIndex >= 5) {
-                    let progress = (currentIndex - 4) / (activeData.length - 5);
-                    nightOverlay.style.opacity = Math.min(progress, 0.95).toString();
-                    
-                    const starsToCreate = Math.floor(Math.random() * 2) + 3;
-                    for(let i = 0; i < starsToCreate; i++) {
-                        createStar();
-                    }
-                }
-
-                scheduleAdvance(() => {
-                    currentIndex++;
-                    if (currentIndex >= activeData.length) {
-                        alert("우와! 작은별 연주를 끝까지 완성했어요! 🌟 정말 반짝이는 연주였어요!");
-                        showHomeScreen();
-                    } else {
-                        prepareNote();
-                        startAutoListen(); 
-                    }
-                }, 1500); 
             } else {
                 retryBtn.style.display = "block";
                 nextBtn.style.display = "block";
@@ -1243,7 +1205,7 @@
             micLevel.value = 0;
             if (currentMode === 'base-ships') {
                 micInputStatus.innerText = bassShipGame.phase === 'paused' ? '계속하기를 누르면 마이크를 연결해요.' : '시작 버튼을 누르면 마이크를 연결해요.';
-            } else micInputStatus.innerText = '소리 듣기 시작을 누르면 마이크를 연결해요.';
+            } else micInputStatus.innerText = isMelodyMode() ? '따라 치기 시작을 누르면 마이크를 연결해요.' : '소리 듣기 시작을 누르면 마이크를 연결해요.';
             startListenBtn.disabled = false;
         }
 
@@ -1569,7 +1531,15 @@
             },
             feedback: setStatus,
             isListening: () => isListening,
-            sensitivity: () => inputSensitivity
+            sensitivity: () => inputSensitivity,
+            noteAccepted(count, total) {
+                if (currentMode !== 'song' || count < 6) return;
+                const darkness = Math.min((count - 5) / (total - 5), .95);
+                nightOverlay.style.opacity = darkness.toString();
+                practiceScreen.classList.toggle('star-night', darkness >= .5);
+                if (starContainer.children.length < 120) for (let i = 0; i < 3; i++) createStar();
+            },
+            resetSongEffects: clearNightSky
         }) : null;
         const bassShipGame = window.BassShips ? window.BassShips.createGame(baseAllNotes, (hits, missed) => {
             isListening = false;

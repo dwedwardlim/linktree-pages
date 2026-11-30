@@ -52,16 +52,64 @@
     const defaultSong = {id:'clementine',title:'클레멘타인',meter:3,tempo:88,key:'G',sections,
         attribution:'제공 악보의 위 성부 · 편곡 WoojeongPark (박우정)'};
 
-    function measureSVG(events, number, target, done, demo, song) {
-        const hasPickup = events.some(n => n.pickup);
-        const label = hasPickup ? `시작음 + ${number}마디` : `${number}마디`;
-        const positions = events.map((n, i) => 103 + i * (232 / Math.max(events.length, 3)));
-        let svg = `<svg viewBox="0 0 360 170" role="img" aria-label="${label} 멜로디 오선보와 TAB"><title>${label}: ${events.map(n => n.rest ? '쉼표' : `${n.name}, ${n.string}번줄 ${n.fret}프렛`).join(', ')}</title>`;
-        svg += `<text x="10" y="18" class="bar-label">${label}</text>`;
-        for (let i = 0; i < 5; i++) svg += `<path d="M12 ${40 + i * 10}H348" class="staff-line"/>`;
-        for (let i = 0; i < 6; i++) svg += `<path d="M55 ${112 + i * 10}H348" class="tab-line"/>`;
-        svg += `<text x="14" y="79" class="clef">𝄞</text>${song.key === 'G' ? '<text x="51" y="49" class="key-sharp">♯</text>' : ''}<text x="73" y="55" class="time-signature">${song.meter}</text><text x="73" y="76" class="time-signature">4</text><text x="16" y="137" class="tab-label">TAB</text>`;
-        if (hasPickup) {
+    const starPitches = { ...pitches, C3:[48, '도 (C)', 5, 3, -2], E3:[52, '미 (E)', 4, 2, 0], F3:[53, '파 (F)', 4, 3, 1] };
+    const starPhrase = ['C3 C3 G3 G3', 'A3 A3 G3', 'F3 F3 E3 E3', 'D3 D3 C3'];
+    const starMiddle = ['G3 G3 F3 F3', 'E3 E3 D3'];
+    const littleStar = {
+        id: 'little-star', title: '작은별', meter: 4, tempo: 96, key: 'C',
+        sections: [starPhrase, [...starMiddle, ...starMiddle], starPhrase].map((bars, part) => {
+            const first = part * 4 + 1;
+            let beat = 0;
+            const notes = [];
+            bars.forEach((bar, i) => {
+                const notesInBar = bar.split(' ');
+                notesInBar.forEach((pitch, j) => {
+                    const [midi, name, string, fret, step] = starPitches[pitch];
+                    const beats = notesInBar.length === 3 && j === 2 ? 2 : 1;
+                    notes.push({ pitch, name, string, fret, step, beat, beats, measure: first + i,
+                        index: notes.length, freq: 440 * 2 ** ((midi - 69) / 12) });
+                    beat += beats;
+                });
+            });
+            return { first, last: first + 3, notes, events: notes, beats: beat };
+        })
+    };
+
+    function scoreSVG(section, start, target, done, demo, song) {
+        const end = Math.min(start + 1, section.last);
+        const label = `${start === end ? start : `${start}–${end}`}마디 오선보와 TAB`;
+        const keyWidth = song.key === 'G' ? 88 : 71;
+        let cursor = keyWidth;
+        const measures = [];
+        for (let number = start; number <= end; number++) {
+            const events = section.events.filter(n => n.measure === number);
+            const spacing = Math.max(38, 138 / Math.max(1, events.length));
+            const positions = events.map((_, i) => cursor + spacing * (i + .5));
+            cursor += spacing * events.length;
+            measures.push({ number, events, positions, end: cursor });
+        }
+        const right = Math.round(cursor);
+        const width = right + 12;
+        const descriptions = measures.flatMap(m => m.events.map(n => n.rest ? '쉼표' : `${n.name}, ${n.string}번줄 ${n.fret}프렛`));
+        let svg = `<svg viewBox="0 0 ${width} 174" style="--score-width:${Math.round(width * .86)}px" role="img" aria-label="${label}"><title>${label}</title><desc>${[song.attribution, ...descriptions].filter(Boolean).join(' · ')}</desc>`;
+        for (const { events, positions } of measures) {
+            const index = events.findIndex(n => !n.rest && n.index === target);
+            if (index >= 0) svg += `<rect x="${positions[index] - 16}" y="25" width="34" height="142" rx="8" class="note-highlight"/>`;
+        }
+        for (let i = 0; i < 5; i++) svg += `<path d="M12 ${40 + i * 10}H${right}" class="staff-line"/>`;
+        for (let i = 0; i < 6; i++) svg += `<path d="M${keyWidth} ${112 + i * 10}H${right}" class="tab-line"/>`;
+        const timeX = keyWidth - 14;
+        svg += `<text x="16" y="79" class="clef">𝄞</text>${song.key === 'G' ? '<text x="50" y="49" class="key-sharp">♯</text>' : ''}<text x="${timeX}" y="55" class="time-signature">${song.meter}</text><text x="${timeX}" y="76" class="time-signature">4</text><text x="16" y="137" class="tab-label">TAB</text>`;
+        for (const measure of measures) {
+            svg += `<g id="clem-measure-${measure.number}">${measureNotes(measure.events, measure.positions, target, done, demo)}</g>`;
+            svg += `<path d="M${measure.end} 40V80M${measure.end} 112V162" class="staff-line"/>`;
+        }
+        return svg + '</svg>';
+    }
+
+    function measureNotes(events, positions, target, done, demo) {
+        let svg = '';
+        if (events[0]?.pickup) {
             const firstFull = events.findIndex(n => !n.pickup);
             const barX = (positions[firstFull - 1] + positions[firstFull]) / 2;
             svg += `<path d="M${barX} 40V80M${barX} 112V162" class="staff-line pickup-boundary"/>`;
@@ -69,8 +117,7 @@
         events.forEach((n, i) => {
             const x = positions[i], y = n.rest ? 60 : 80 - n.step * 5;
             const state = !n.rest && n.index === target ? 'current' : !demo && !n.rest && n.index < done ? 'done' : '';
-            svg += `<g class="score-note ${state}">`;
-            if (state === 'current') svg += `<rect x="${x - 16}" y="29" width="34" height="142" rx="10" class="note-highlight"/>`;
+            svg += `<g${n.rest ? '' : ` id="clem-score-note-${n.index}"`} class="score-note ${state}">`;
             if (n.rest) svg += `<text x="${x - 6}" y="77" class="rest-symbol">${n.beats === .5 ? '𝄾' : '𝄽'}</text>`;
             else {
                 if (n.step <= -2) for (let ledger = -2; ledger >= n.step; ledger -= 2)
@@ -94,7 +141,7 @@
             }
             svg += '</g>';
         });
-        return svg + '<path d="M348 40V80M348 112V162" class="staff-line"/></svg>';
+        return svg;
     }
 
     function neckSVG(note) {
@@ -118,6 +165,14 @@
         return svg + '</svg>';
     }
 
+    const fingerNames = ['', '검지', '중지', '약지', '새끼손가락'];
+    function handSVG(finger) {
+        const handShape = 'M30 59 18 49Q12 44 9 49Q6 53 11 59L26 76Q33 84 48 84H58Q75 84 77 62V37A6 6 0 0 0 65 37V49 22A6 6 0 0 0 53 22V46 15A6 6 0 0 0 41 15V45 23A6 6 0 0 0 29 23V59Z';
+        const fingers = [[35, 23], [47, 15], [59, 22], [71, 37]];
+        return `<svg viewBox="0 0 87 92" focusable="false" data-finger="${finger}"><path d="${handShape}" class="hand-palm"/>${fingers.map(([x,y], index) =>
+            `<g class="hand-finger${finger === index + 1 ? ' active' : ''}"><circle cx="${x}" cy="${y + 3}" r="5.2"/><text x="${x}" y="${y + 6}">${index + 1}</text></g>`).join('')}</svg>`;
+    }
+
     function guitarBuffer(context, frequency, duration) {
         const length = Math.ceil(Math.min(duration * .94, 2.4) * context.sampleRate);
         const buffer = context.createBuffer(1, length, context.sampleRate), samples = buffer.getChannelData(0);
@@ -136,18 +191,25 @@
         let song = defaultSong, sections = song.sections;
         let sectionIndex = 0, noteIndex = 0, phase = 'idle', heard = false;
         let generation = 0, context = null, sources = [], frame = null, resumeTimer = null;
-        let stableSince = null, quietSince = null, previousFreq = null, fresh = true, scrollMeasure = null;
+        let stableSince = null, quietSince = null, previousFreq = null, fresh = true;
         let acceptedSensitivity = 0;
-        let scorePage = 0, displayedIndex = 0, displayedDemo = false, displayedRest = false;
+        let scoreStart = null, totalNotes = 0;
         const songProgress = new Map();
         let completed = new Set();
         songProgress.set(song.id, completed);
         const section = () => sections[sectionIndex];
-        function updateSectionOptions() {
-            const picker = el('clem-section-select');
-            picker.innerHTML = sections.map((s, i) =>
-                `<option value="${i}">${completed.has(i) ? '✓ ' : ''}${i + 1}구간 · ${s.first}–${s.last}마디</option>`).join('');
-            picker.value = String(sectionIndex);
+        function notesPlayed() {
+            const finished = [...completed].reduce((sum, i) => sum + sections[i].notes.length, 0);
+            return finished + (completed.has(sectionIndex) ? 0 : noteIndex);
+        }
+        function updateProgress() {
+            const played = notesPlayed();
+            const percent = played === totalNotes ? 100 : Math.min(99, Math.round(100 * played / totalNotes));
+            const tag = el('progress-tag');
+            tag.innerText = `${percent}%`;
+            tag.setAttribute('role', 'progressbar');
+            tag.setAttribute('aria-label', '곡 전체 진행률');
+            tag.setAttribute('aria-valuenow', String(percent));
         }
         function clearGate() { stableSince = quietSince = previousFreq = null; fresh = true; acceptedSensitivity = 0; }
         function cancelAudio() {
@@ -160,63 +222,38 @@
             const old = context; context = null;
             if (old && old.state !== 'closed') old.close().catch(() => {});
         }
-        function focusScore(current) {
-            const container = el('practice-content'), s = section();
-            const first = el(`clem-measure-${s.first + scorePage * 2}`), last = el(`clem-measure-${s.first + scorePage * 2 + 1}`);
-            if (!container || !first || !first.getBoundingClientRect || !container.getBoundingClientRect) return;
-            let anchor = first;
-            if (current && last?.getBoundingClientRect && last.getBoundingClientRect().bottom - first.getBoundingClientRect().top > container.clientHeight) {
-                anchor = el(`clem-measure-${current.measure}`) || first;
-            }
-            if (anchor.getBoundingClientRect) container.scrollTop += anchor.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        function focusScore(score, target) {
+            const note = target >= 0 ? el(`clem-score-note-${target}`) : null;
+            if (!note?.getBoundingClientRect || score.clientWidth >= score.scrollWidth) return;
+            const view = score.getBoundingClientRect(), bounds = note.getBoundingClientRect();
+            if (bounds.left < view.left + 12) score.scrollLeft -= view.left + 12 - bounds.left;
+            else if (bounds.right > view.right - 12) score.scrollLeft += bounds.right - view.right + 12;
         }
-        function render(target = noteIndex, demo = false, follow = true, rest = false) {
+        function render(target = noteIndex, demo = false, restMeasure = null) {
             const s = section();
             const current = s.notes[target];
-            if (follow && current) scorePage = current.measure < s.first + 2 ? 0 : 1;
-            displayedIndex = target; displayedDemo = demo; displayedRest = rest;
-            el('clem-range').innerText = `${s.first}–${s.last}마디${s.events.some(n=>n.pickup) ? ' · 시작음 포함' : ''} · ${song.meter}/4박자 · ♩ = ${song.tempo}`;
-            el('clem-counter').innerText = phase === 'complete' ? '구간 완료!' : demo ? (target < 0 ? '시범 듣는 중' : `시범 ${target + 1} / ${s.notes.length}`) : `음 ${Math.min(noteIndex + 1, s.notes.length)} / ${s.notes.length}`;
-            for (let page = 0; page < 2; page++) {
-                const button = el(`clem-page-${page}`), first = s.first + page * 2;
-                button.innerText = `${first}–${first + 1}마디 보기`;
-                button.setAttribute('aria-pressed', String(page === scorePage));
-                button.className = `clem-page${page === scorePage ? ' selected' : ''}`;
-                button.hidden = first > s.last; button.disabled = first > s.last;
-            }
-            el('clementine-score').innerHTML = [s.first + scorePage * 2, s.first + scorePage * 2 + 1].filter(m=>m<=s.last).map(m => {
-                const notes = s.events.filter(n => n.measure === m);
-                return `<div id="clem-measure-${m}" class="measure-card">${measureSVG(notes, m, target, noteIndex, demo,song)}</div>`;
-            }).join('');
-            for (let i = 0; i < sections.length; i++) {
-                el(`clem-part-${i}`).className = `clem-part${i === sectionIndex ? ' selected' : ''}${completed.has(i) ? ' completed' : ''}`;
-                el(`clem-part-${i}`).setAttribute('aria-pressed', String(i === sectionIndex));
-                el(`clem-part-${i}`).innerText = `${completed.has(i) ? '✓ ' : ''}${i + 1}구간`;
-            }
+            const measure = current?.measure ?? restMeasure ?? (phase === 'complete' ? s.last : scoreStart ?? s.first);
+            const first = measure < s.first + 2 ? s.first : s.first + 2;
+            const score = el('clementine-score');
+            score.innerHTML = scoreSVG(s, first, target, noteIndex, demo, song);
+            if (first !== scoreStart) score.scrollLeft = 0;
+            scoreStart = first;
+            focusScore(score, target);
+            updateProgress();
             el('clem-demo-btn').disabled = false;
             el('clem-demo-btn').innerText = phase === 'demo' ? '↻ 시범 다시 듣기' : '▶ 시범 듣기';
             el('clem-stop-btn').hidden = phase !== 'demo';
             el('clem-reset-btn').hidden = phase === 'demo' || !heard;
             el('clem-next-btn').hidden = phase !== 'complete';
             el('clem-next-btn').innerText = completed.size === sections.length ? '처음부터 다시' : '다음 구간 →';
-            el('clem-attribution').innerText = song.attribution;
-            el('clem-target').innerText = phase === 'complete' ? '참 잘했어요! 🎉' : current ?
-                `${current.name} · ${current.string}번줄 ${current.fret === 0 ? '개방현 (0프렛)' : `${current.fret}프렛`}` : '';
+            const finger = current?.fret ?? 0;
+            el('clem-hand').innerHTML = handSVG(finger);
             el('clem-neck').innerHTML = neckSVG(current);
             el('clem-neck-caption').innerText = phase === 'complete' ? '구간 완료! 참 잘했어요 🎉' : current ?
-                `${current.name} · ${current.string}번줄 ${current.fret === 0 ? '개방현 (누르지 않아요)' : `${current.fret}프렛`}` : rest ? '쉼표 · 잠깐 쉬어요' : '멜로디를 듣고 있어요 🎵';
-            if (follow && current && current.measure !== scrollMeasure) {
-                const card = el(`clem-measure-${current.measure}`);
-                // Scroll only the score area; never move the fixed microphone controls.
-                if (card) {
-                    scrollMeasure = current.measure;
-                    focusScore(current);
-                }
-            }
+                `${current.name} · ${current.string}번줄 ${finger === 0 ? '개방현 (누르지 않아요)' : `${finger}프렛 · ${fingerNames[finger]}`}` :
+                restMeasure !== null ? '쉼표 · 잠깐 쉬어요' : '멜로디를 듣고 있어요 🎵';
         }
         function decorateTarget() {
-            el('progress-tag').innerText = `구간 ${sectionIndex + 1} / ${sections.length}`;
-            el('clem-section-select').value = String(sectionIndex);
             el('note-display').innerText = song.title;
             el('clementine-panel').setAttribute('aria-label',`${song.title} 멜로디 연습`);
             el('start-listen-btn').disabled = !canListen();
@@ -225,16 +262,16 @@
             el('mic-reconnect-btn').disabled = !canListen();
             if (phase === 'complete') {
                 hooks.feedback(completed.size === sections.length ? `${song.title} 끝까지 완성했어요! 🎉` : '이 구간을 모두 연주했어요! 🎉', 'status-success');
-            } else hooks.feedback(phase === 'idle' ? '먼저 시범 듣기를 눌러 멜로디를 들어보세요 🎵' : phase === 'demo' ?
-                '기타 멜로디를 듣고 있어요 🎵' : '박자 걱정 없이, 강조된 음을 차례로 연주해요 🎸', 'status-wait');
+            } else hooks.feedback(phase === 'idle' ? '먼저 시범을 들어보세요.' : phase === 'demo' ?
+                '기타 시범을 듣고 있어요.' : phase === 'ready' ? '준비되면 따라 치기를 시작하세요.' :
+                '표시된 음을 천천히 연주해요.', phase === 'practice' ? 'status-listen' : 'status-wait');
             render();
         }
         function selectSection(index) {
             if (!Number.isInteger(index) || index < 0 || index >= sections.length) return;
             cancelAudio(); hooks.stopInput();
-            sectionIndex = index; noteIndex = 0; scorePage = 0; phase = 'idle'; heard = false; scrollMeasure = null;
+            sectionIndex = index; noteIndex = 0; scoreStart = null; phase = 'idle'; heard = false;
             clearGate(); hooks.selectNotes(section().notes); hooks.prepareTarget(0, false);
-            el('clem-feedback').innerText = '';
         }
         function canListen() { return phase === 'ready' || phase === 'practice'; }
         function listeningStarted() { phase = 'practice'; stableSince = quietSince = null; render(); }
@@ -247,9 +284,8 @@
         async function playDemo() {
             cancelAudio(); hooks.stopInput();
             const token = generation;
-            noteIndex = 0; heard = false; phase = 'demo'; clearGate(); scrollMeasure = null;
+            noteIndex = 0; heard = false; phase = 'demo'; clearGate(); scoreStart = null;
             hooks.prepareTarget(0, false);
-            el('clem-feedback').innerText = '시범이 끝나면 따라 치기 시작을 눌러주세요.';
             let ctx;
             try {
                 const Audio = window.AudioContext || window.webkitAudioContext;
@@ -278,7 +314,7 @@
                 }
                 ctx.addEventListener('statechange', () => {
                     if (token === generation && phase === 'demo' && ctx.state !== 'running') {
-                        suspend(); el('clem-feedback').innerText = '소리가 잠시 멈췄어요. 시범 듣기를 다시 눌러주세요.';
+                        suspend(); hooks.feedback('소리가 멈췄어요. 시범 듣기를 다시 눌러주세요.', 'status-wait');
                     }
                 });
                 let highlighted = -2, highlightedRest = false;
@@ -287,14 +323,13 @@
                     const elapsed = (ctx.currentTime - start) / seconds;
                     if (elapsed >= s.beats + .15) {
                         cancelAudio(); heard = true; phase = 'ready'; hooks.prepareTarget(0, false);
-                        el('clem-feedback').innerText = '시범 끝! 준비되면 따라 치기 시작을 눌러주세요.';
                         return;
                     }
                     const event = s.events.find(n => elapsed >= n.beat && elapsed < n.beat + n.beats);
                     const next = event && !event.rest ? event.index : -1;
                     const rest = Boolean(event?.rest);
                     if (next !== highlighted || rest !== highlightedRest) {
-                        highlighted = next; highlightedRest = rest; render(next, true, true, rest);
+                        highlighted = next; highlightedRest = rest; render(next, true, rest ? event.measure : null);
                     }
                     frame = requestAnimationFrame(update);
                 };
@@ -302,7 +337,7 @@
             } catch (_) {
                 if (token !== generation) return false;
                 cancelAudio(); phase = 'idle'; decorateTarget();
-                el('clem-feedback').innerText = '시범 소리를 시작하지 못했어요. 시범 듣기를 다시 눌러주세요.';
+                hooks.feedback('시범 소리를 시작하지 못했어요. 다시 눌러주세요.', 'status-wait');
                 return false;
             }
         }
@@ -324,40 +359,39 @@
             if (stableSince === null) stableSince = now;
             if (now - stableSince < 90) return;
             previousFreq = note.freq; fresh = false; acceptedSensitivity = hooks.sensitivity(); stableSince = null; noteIndex++;
+            hooks.noteAccepted(notesPlayed(), totalNotes);
             if (noteIndex === section().notes.length) {
-                phase = 'complete'; completed.add(sectionIndex); updateSectionOptions(); hooks.stopInput(); render(-1);
+                phase = 'complete'; completed.add(sectionIndex); hooks.stopInput(); render(-1);
                 el('start-listen-btn').style.display = 'none'; el('mic-reconnect-btn').disabled = true;
                 hooks.feedback(completed.size === sections.length ? `${song.title} 끝까지 완성했어요! 🎉` : '이 구간을 모두 연주했어요! 🎉', 'status-success');
-                el('clem-feedback').innerText = completed.size === sections.length ? '다른 구간을 골라 다시 연습할 수도 있어요.' : '다시 연습하거나 다음 구간으로 넘어가세요.';
             } else {
                 hooks.prepareTarget(noteIndex, true);
-                el('clem-feedback').innerText = section().notes[noteIndex].freq === previousFreq ?
-                    '✓ 좋아요! 같은 음은 울림을 잠깐 멈추고 다시 튕겨주세요.' : '✓ 좋아요! 다음 음을 연주해주세요.';
+                hooks.feedback(section().notes[noteIndex].freq === previousFreq ?
+                    '같은 음은 울림을 멈춘 뒤 다시 튕겨요.' : '좋아요! 다음 음을 연주해요.', 'status-listen');
             }
         }
         function repeat() {
             cancelAudio(); hooks.stopInput(); noteIndex = 0; clearGate(); phase = heard ? 'ready' : 'idle';
-            hooks.prepareTarget(0, false); el('clem-feedback').innerText = '';
+            hooks.prepareTarget(0, false);
         }
         function enter(nextSong = defaultSong) {
             cancelAudio(); song = nextSong; sections = song.sections;
+            totalNotes = sections.reduce((sum, part) => sum + part.notes.length, 0);
             if (!songProgress.has(song.id)) songProgress.set(song.id, new Set());
             completed = songProgress.get(song.id);
-            el('clem-parts').innerHTML = sections.map((_,i)=>`<button id="clem-part-${i}" class="clem-part" type="button">${i+1}구간</button>`).join('');
-            updateSectionOptions();
-            for (let i = 0; i < sections.length; i++) el(`clem-part-${i}`).addEventListener('click', () => selectSection(i));
-            selectSection(0);
+            const next = sections.findIndex((_, index) => !completed.has(index));
+            if (next !== -1) selectSection(next);
+            else {
+                sectionIndex = sections.length - 1; scoreStart = null; phase = 'complete'; heard = false;
+                noteIndex = section().notes.length;
+                clearGate(); hooks.selectNotes(section().notes); hooks.prepareTarget(0, false);
+            }
         }
-        el('clem-section-select').addEventListener('change', event => selectSection(Number(event.target.value)));
-        for (let page = 0; page < 2; page++) el(`clem-page-${page}`).addEventListener('click', () => {
-            if (section().first + page * 2 > section().last) return;
-            scorePage = page; scrollMeasure = null; render(displayedIndex, displayedDemo, false, displayedRest); focusScore(null);
-        });
         el('clem-demo-btn').addEventListener('click', playDemo);
-        el('clem-stop-btn').addEventListener('click', () => { suspend(); el('clem-feedback').innerText = '다시 들으려면 시범 듣기를 눌러주세요.'; });
+        el('clem-stop-btn').addEventListener('click', suspend);
         el('clem-reset-btn').addEventListener('click', repeat);
         el('clem-next-btn').addEventListener('click', () => {
-            if (completed.size === sections.length) { completed.clear(); updateSectionOptions(); selectSection(0); return; }
+            if (completed.size === sections.length) { completed.clear(); hooks.resetSongEffects(); selectSection(0); return; }
             for (let step = 1; step <= sections.length; step++) {
                 const next = (sectionIndex + step) % sections.length;
                 if (!completed.has(next)) { selectSection(next); return; }
@@ -368,5 +402,5 @@
             get phase() { return phase; }, get sectionIndex() { return sectionIndex; },
             get releaseSensitivity() { return Math.max(hooks.sensitivity(), acceptedSensitivity); } };
     }
-    window.Clementine = { sections, createLesson };
+    window.Clementine = { sections, littleStar, createLesson };
 })();
