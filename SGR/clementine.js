@@ -189,8 +189,8 @@
     function createLesson(hooks) {
         const el = id => document.getElementById(id);
         let song = defaultSong, sections = song.sections;
-        let sectionIndex = 0, noteIndex = 0, phase = 'idle', heard = false;
-        let generation = 0, context = null, sources = [], frame = null, resumeTimer = null;
+        let sectionIndex = 0, noteIndex = 0, phase = 'idle', canRepeat = false;
+        let generation = 0, context = null, sources = [], frame = null, resumeTimer = null, cancelResume = null;
         let stableSince = null, quietSince = null, previousFreq = null, fresh = true;
         let acceptedSensitivity = 0;
         let scoreStart = null, totalNotes = 0;
@@ -216,7 +216,8 @@
             generation++;
             if (frame !== null) cancelAnimationFrame(frame);
             if (resumeTimer !== null) clearTimeout(resumeTimer);
-            frame = resumeTimer = null;
+            if (cancelResume) cancelResume();
+            frame = resumeTimer = cancelResume = null;
             for (const source of sources) { try { source.stop(); source.disconnect(); } catch (_) {} }
             sources = [];
             const old = context; context = null;
@@ -243,7 +244,7 @@
             el('clem-demo-btn').disabled = false;
             el('clem-demo-btn').innerText = phase === 'demo' ? '↻ 시범 다시 듣기' : '▶ 시범 듣기';
             el('clem-stop-btn').hidden = phase !== 'demo';
-            el('clem-reset-btn').hidden = phase === 'demo' || !heard;
+            el('clem-reset-btn').hidden = phase === 'demo' || !canRepeat;
             el('clem-next-btn').hidden = phase !== 'complete';
             el('clem-next-btn').innerText = completed.size === sections.length ? '처음부터 다시' : '다음 구간 →';
             const finger = current?.fret ?? 0;
@@ -256,13 +257,13 @@
         function decorateTarget() {
             el('note-display').innerText = song.title;
             el('clementine-panel').setAttribute('aria-label',`${song.title} 멜로디 연습`);
-            el('start-listen-btn').disabled = !canListen();
+            el('start-listen-btn').disabled = phase === 'complete';
             el('start-listen-btn').style.display = phase === 'complete' ? 'none' : 'block';
             el('start-listen-btn').innerText = '🎧 따라 치기 시작';
-            el('mic-reconnect-btn').disabled = !canListen();
+            el('mic-reconnect-btn').disabled = phase !== 'ready' && phase !== 'practice';
             if (phase === 'complete') {
                 hooks.feedback(completed.size === sections.length ? `${song.title} 끝까지 완성했어요! 🎉` : '이 구간을 모두 연주했어요! 🎉', 'status-success');
-            } else hooks.feedback(phase === 'idle' ? '먼저 시범을 들어보세요.' : phase === 'demo' ?
+            } else hooks.feedback(phase === 'idle' ? '시범을 듣거나 악보를 보고 바로 연주해요.' : phase === 'demo' ?
                 '기타 시범을 듣고 있어요.' : phase === 'ready' ? '준비되면 따라 치기를 시작하세요.' :
                 '표시된 음을 천천히 연주해요.', phase === 'practice' ? 'status-listen' : 'status-wait');
             render();
@@ -270,21 +271,31 @@
         function selectSection(index) {
             if (!Number.isInteger(index) || index < 0 || index >= sections.length) return;
             cancelAudio(); hooks.stopInput();
-            sectionIndex = index; noteIndex = 0; scoreStart = null; phase = 'idle'; heard = false;
+            sectionIndex = index; noteIndex = 0; scoreStart = null; phase = 'idle'; canRepeat = false;
             clearGate(); hooks.selectNotes(section().notes); hooks.prepareTarget(0, false);
         }
-        function canListen() { return phase === 'ready' || phase === 'practice'; }
-        function listeningStarted() { phase = 'practice'; stableSince = quietSince = null; render(); }
+        function prepareListening() {
+            if (phase === 'complete') return false;
+            if (phase === 'demo') {
+                cancelAudio(); phase = 'ready'; decorateTarget();
+            }
+            return true;
+        }
+        function listeningStarted() {
+            phase = 'practice'; canRepeat = true; stableSince = quietSince = null;
+            el('mic-reconnect-btn').disabled = false;
+            render();
+        }
         function suspend() {
             cancelAudio();
-            if (phase === 'demo') { phase = 'idle'; heard = false; }
+            if (phase === 'demo') phase = 'idle';
             if (phase === 'practice') phase = 'ready';
             decorateTarget();
         }
         async function playDemo() {
             cancelAudio(); hooks.stopInput();
             const token = generation;
-            noteIndex = 0; heard = false; phase = 'demo'; clearGate(); scoreStart = null;
+            noteIndex = 0; canRepeat = false; phase = 'demo'; clearGate(); scoreStart = null;
             hooks.prepareTarget(0, false);
             let ctx;
             try {
@@ -294,10 +305,12 @@
                 const resume = ctx.resume(); // Keep resume in the originating button gesture on WebKit.
                 await Promise.race([resume, new Promise((_, reject) => {
                     resumeTimer = setTimeout(() => reject(new Error('audio-timeout')), 4000);
+                    cancelResume = () => reject(new Error('demo-cancelled'));
                 })]);
-                if (resumeTimer !== null && token === generation) clearTimeout(resumeTimer);
-                if (token !== generation || document.hidden) return false;
-                resumeTimer = null;
+                if (token !== generation) return false;
+                clearTimeout(resumeTimer);
+                resumeTimer = cancelResume = null;
+                if (document.hidden) return false;
                 if (ctx.state !== 'running') throw new Error('audio-suspended');
                 const s = section(), seconds = 60 / song.tempo;
                 const cache = new Map();
@@ -322,7 +335,7 @@
                     if (token !== generation) return;
                     const elapsed = (ctx.currentTime - start) / seconds;
                     if (elapsed >= s.beats + .15) {
-                        cancelAudio(); heard = true; phase = 'ready'; hooks.prepareTarget(0, false);
+                        cancelAudio(); canRepeat = true; phase = 'ready'; hooks.prepareTarget(0, false);
                         return;
                     }
                     const event = s.events.find(n => elapsed >= n.beat && elapsed < n.beat + n.beats);
@@ -371,7 +384,7 @@
             }
         }
         function repeat() {
-            cancelAudio(); hooks.stopInput(); noteIndex = 0; clearGate(); phase = heard ? 'ready' : 'idle';
+            cancelAudio(); hooks.stopInput(); noteIndex = 0; clearGate(); phase = canRepeat ? 'ready' : 'idle';
             hooks.prepareTarget(0, false);
         }
         function enter(nextSong = defaultSong) {
@@ -382,7 +395,7 @@
             const next = sections.findIndex((_, index) => !completed.has(index));
             if (next !== -1) selectSection(next);
             else {
-                sectionIndex = sections.length - 1; scoreStart = null; phase = 'complete'; heard = false;
+                sectionIndex = sections.length - 1; scoreStart = null; phase = 'complete'; canRepeat = false;
                 noteIndex = section().notes.length;
                 clearGate(); hooks.selectNotes(section().notes); hooks.prepareTarget(0, false);
             }
@@ -397,7 +410,7 @@
                 if (!completed.has(next)) { selectSection(next); return; }
             }
         });
-        return { enter, selectSection, playDemo, repeat, canListen, listeningStarted,
+        return { enter, selectSection, playDemo, repeat, prepareListening, listeningStarted,
             decorateTarget, acceptPitch, stop: cancelAudio, suspend,
             get phase() { return phase; }, get sectionIndex() { return sectionIndex; },
             get releaseSensitivity() { return Math.max(hooks.sensitivity(), acceptedSensitivity); } };
