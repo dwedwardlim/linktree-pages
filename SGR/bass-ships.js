@@ -1,9 +1,12 @@
 (function () {
     'use strict';
 
-    const fleetSizes = { easy: 15, normal: 20, hard: 25 };
-    const launchWindow = 36000;
-    const travelTime = 9000;
+    const levels = {
+        easy: { fleetSize: 15, travelTime: 11000 },
+        normal: { fleetSize: 20, travelTime: 9000 },
+        hard: { fleetSize: 25, travelTime: 7500 }
+    };
+    const roundDuration = 45000;
     const maxPitchError = 38;
     const shipGap = 5;
 
@@ -42,18 +45,18 @@
         return ranges.at(-1)[1];
     }
 
-    function createGame(notes, finishRound) {
+    function createGame(strings, finishRound) {
         const difficulty = document.getElementById('ship-difficulty');
         const score = document.getElementById('ship-score');
         const missedOutput = document.getElementById('ship-missed');
         const field = document.getElementById('ship-sea');
         const targets = document.getElementById('ship-targets');
         const effects = document.getElementById('ship-effects');
-        const repertoire = notes.map(note => {
-            const [name, string] = note.name.split(' - ');
-            return { pitch: note.freq, label: `${string.replace('번줄', '번 줄')} ${name.replace('높은 ', '').split('/')[0].replace('#', '♯')}` };
-        });
-        let fleet, pool, hits, missed, launched, elapsed, nextLaunch, interval, fleetSize;
+        const repertoire = strings.flatMap(([string, notes]) => notes.slice(0, 12).map((note, fret) => {
+            const name = note.name.split(' - ')[0].split('/')[0].replace('#', '♯');
+            return { pitch: note.freq, label: `${string}번 줄 ${name}`, open: fret === 0 };
+        }));
+        let fleet, pool, hits, missed, launched, elapsed, nextLaunch, interval, fleetSize, travelTime;
         let previousWidth = 0, previousHeight = 0;
         let phase = 'ready', lastFrame, lastPitch, heldPitch, heldSensitivity, quietSince, playedNote, stableSince;
 
@@ -72,7 +75,7 @@
             clearField();
             pool = [...repertoire];
             hits = missed = launched = elapsed = nextLaunch = 0;
-            fleetSize = fleetSizes[difficulty.value] ?? fleetSizes.normal;
+            ({ fleetSize, travelTime } = levels[difficulty.value] ?? levels.normal);
             phase = 'ready';
             difficulty.disabled = false;
             lastPitch = heldPitch = quietSince = playedNote = stableSince = null;
@@ -89,9 +92,15 @@
 
             const ship = document.createElement('div');
             ship.className = 'ship-target';
-            ship.setAttribute('aria-label', note.label);
+            ship.setAttribute('aria-label', note.open ? `${note.label} 개방현` : note.label);
             const label = document.createElement('span');
             label.innerText = note.label;
+            if (note.open) {
+                const badge = document.createElement('small');
+                badge.className = 'ship-open-string';
+                badge.innerText = '개방현';
+                label.appendChild(badge);
+            }
             ship.appendChild(label);
             targets.appendChild(ship);
             fleet.push({ pitch: note.pitch, x: null, launchedAt: elapsed, node: ship, offset: 0 });
@@ -149,7 +158,7 @@
         function start(now) {
             if (phase === 'over') reset();
             if (phase === 'ready') {
-                interval = launchWindow / (fleetSize - 1);
+                interval = (roundDuration - travelTime) / (fleetSize - 1);
                 launch();
                 positionFleet();
                 nextLaunch = interval;
@@ -177,22 +186,25 @@
             finishRound(hits, missed);
         }
 
-        function fireWave(ship) {
+        function fireNote(ship) {
             const width = field.clientWidth;
             const height = field.clientHeight;
             const origin = height - 17;
             const dx = ((ship.x ?? .5) - .5) * width;
-            const dy = ship.offset + ship.node.offsetHeight / 2 - origin;
-            const wave = document.createElement('div');
-            wave.className = 'ship-wave';
-            wave.setAttribute('aria-hidden', 'true');
-            wave.style.top = `${origin}px`;
-            wave.style.width = `${Math.hypot(dx, dy)}px`;
-            wave.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-            wave.addEventListener('animationend', event => {
-                if (event.animationName === 'ship-wave-fade') wave.remove();
+            const dy = ship.offset + (ship.height ?? 0) / 2 - origin;
+            const shot = document.createElement('div');
+            shot.className = 'ship-note-shot';
+            shot.innerText = '♪';
+            shot.setAttribute('aria-hidden', 'true');
+            shot.style.cssText = `top:${origin}px; --shot-x:${dx}px; --shot-y:${dy}px`;
+            ship.node.classList.add('ship-hit');
+            ship.node.setAttribute('aria-hidden', 'true');
+            effects.appendChild(ship.node);
+            effects.appendChild(shot);
+            shot.addEventListener('animationend', () => {
+                shot.remove();
+                ship.node.remove();
             });
-            effects.appendChild(wave);
         }
 
         function acceptPitch(pitch, rms, now, sensitivity) {
@@ -222,8 +234,8 @@
             heldSensitivity = sensitivity;
             const ship = fleet.find(target => Math.abs(1200 * Math.log2(pitch / target.pitch)) <= maxPitchError);
             if (!ship) return;
-            fireWave(ship);
             removeShip(ship);
+            fireNote(ship);
             hits++;
             showScore();
             finishIfResolved();

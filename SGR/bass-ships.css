@@ -52,6 +52,7 @@
     box-shadow: inset 0 0 24px #07313d61;
 }
 #ship-targets, #ship-effects { position: absolute; inset: 0; }
+#ship-effects { pointer-events: none; }
 #ship-sea::after {
     content: '';
     position: absolute;
@@ -108,26 +109,27 @@
     font-size: .91rem;
     line-height: 1.2;
 }
-.ship-wave {
+.ship-open-string {
+    display: block;
+    color: #725122;
+    font-size: .69rem;
+    line-height: 1;
+}
+.ship-note-shot {
     position: absolute;
     left: 50%;
-    height: 5px;
-    transform-origin: 0 50%;
-    pointer-events: none;
-    animation: ship-wave-fade .42s ease-out both;
+    color: #fffcda;
+    font: bold 34px/1 system-ui, sans-serif;
+    text-shadow: 0 0 4px #0e5261, 0 0 12px #50ebc7;
+    animation: ship-note-flight .36s linear both;
 }
-.ship-wave::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    transform-origin: left center;
-    background: linear-gradient(90deg, #5accff42, #a2ffea, #fff);
-    border-radius: 100%;
-    box-shadow: 0 0 9px #a2ffea;
-    animation: ship-wave-travel .16s ease-out both;
+.ship-hit { animation: ship-hit-fade .36s ease-out both; }
+@keyframes ship-note-flight {
+    0% { transform: translate(-50%, -50%) scale(.8); }
+    76% { transform: translate(calc(-50% + var(--shot-x)), calc(-50% + var(--shot-y))); opacity: 1; }
+    100% { transform: translate(calc(-50% + var(--shot-x)), calc(-50% + var(--shot-y))) scale(1.2); opacity: 0; }
 }
-@keyframes ship-wave-fade { 45% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes ship-wave-travel { from { transform: scaleX(.05); } to { transform: scaleX(1); } }
+@keyframes ship-hit-fade { 70% { opacity: 1; } 100% { opacity: 0; } }
 
 @media (max-width: 1100px), (orientation: portrait) {
     .ship-mode #left-panel { flex: 0 0 auto; padding: 11px 90px 8px; min-height: 48px; }
@@ -148,7 +150,13 @@
     }
     .ship-target::before { position: static; width: 44px; height: 100%; }
     .ship-target span { padding: 2px 5px; font-size: .82rem; }
+    .ship-open-string { font-size: .64rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .ship-wave::before { animation: none; }
+    .ship-note-shot {
+        transform: translate(calc(-50% + var(--shot-x)), calc(-50% + var(--shot-y)));
+        animation: ship-note-fade .2s linear both;
+    }
+    .ship-hit { animation: ship-note-fade .2s linear both; }
 }
+@keyframes ship-note-fade { to { opacity: 0; } }

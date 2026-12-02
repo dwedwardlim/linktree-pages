@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>신비아파트 기타 연습</title>
     <link rel="stylesheet" href="clementine.css?v=20261130-songs">
-    <link rel="stylesheet" href="bass-ships.css?v=20261129-ocean">
+    <link rel="stylesheet" href="bass-ships.css?v=20261202-notes">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
         
@@ -391,7 +391,7 @@
         <div class="mode-btn-group" id="base-sub-menu" style="display: none;">
             <button class="mode-btn btn-purple" id="mode-base-c-btn">🎹 C 음계 (흰건반) 외우기 (10문제)</button>
             <button class="mode-btn btn-pink" id="mode-base-chromatic-btn">🎶 12음 (샵/플랫 포함) 외우기 (10문제)</button>
-            <button class="mode-btn btn-teal" id="mode-base-ships-btn">⛵ 음파 게임</button>
+            <button class="mode-btn btn-teal" id="mode-base-ships-btn">⛵ 음표 게임</button>
             <button class="mode-btn btn-gray" id="base-sub-back-btn">⬅️ 이전으로</button>
         </div>
     </div>
@@ -416,7 +416,7 @@
 
         <div id="right-panel">
             <div id="practice-content">
-            <section id="bass-ship-panel" aria-label="음파 게임 경기장">
+            <section id="bass-ship-panel" aria-label="음표 게임 경기장">
                 <div class="ship-hud">
                     <div class="ship-level">
                         <label for="ship-difficulty">난이도</label>
@@ -489,7 +489,7 @@
 
     <script src="clementine.js?v=20261130-optional-demo"></script>
     <script src="doremi.js"></script>
-    <script src="bass-ships.js?v=20261129-ocean"></script>
+    <script src="bass-ships.js?v=20261202-notes"></script>
     <script>
         // --- 1. 베이스 연습 전용 X 좌표 (fretboard.jpeg): 0~12프렛 ---
         const bassFretXPositions = [
@@ -772,7 +772,7 @@
                 homeScreen.style.display = 'none';
                 practiceScreen.style.display = 'flex';
                 progressTag.style.display = 'none';
-                noteDisplay.innerText = '음파 게임';
+                noteDisplay.innerText = '음표 게임';
                 characterImg.src = 'shinbi_1.png';
                 characterArea.classList.remove('bounce');
                 isCorrect = false;
@@ -909,7 +909,7 @@
             if (currentMode === 'base-ships') {
                 bassShipGame.start(performance.now());
                 micReconnectBtn.disabled = false;
-                setStatus('배에 적힌 음을 연주하면 음파가 나가요.', 'status-listen');
+                setStatus('배에 적힌 음을 연주하면 음표가 날아가요.', 'status-listen');
             }
 
             if (currentMode === 'chord') {
@@ -1541,7 +1541,7 @@
             },
             resetSongEffects: clearNightSky
         }) : null;
-        const bassShipGame = window.BassShips ? window.BassShips.createGame(baseAllNotes, (hits, missed) => {
+        const bassShipGame = window.BassShips ? window.BassShips.createGame([[6, base6StringNotes], [5, base5StringNotes]], (hits, missed) => {
             isListening = false;
             listenRequest++;
             stopMicSystem();
