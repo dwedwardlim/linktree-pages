@@ -21,7 +21,7 @@ button:active{transform:translateY(2px)}
 #play{background:#151515;color:white;border-color:transparent;min-width:132px}
 
 #band{position:relative;width:min(100%,100vh);margin:12px auto 18px;aspect-ratio:2}
-.art{position:absolute;inset:0;background:url(session.jpg) center/100% 100% no-repeat;mix-blend-mode:multiply;filter:grayscale(1) contrast(1.07)}
+.art{position:absolute;inset:0;background:url(session.jpg?v=3) center/100% 100% no-repeat;mix-blend-mode:multiply;filter:grayscale(1) contrast(1.25)}
 .lane.hit:before{color:white;background:black}
 .status{border-top:1px solid #55554d;padding:16px 0}
 #phase{font-weight:bold}
@@ -39,10 +39,10 @@ footer{margin-top:14px;color:#555;font-size:13px;line-height:1.6}
 .lane:before{content:attr(data-name);position:absolute;right:calc(100% + 10px);top:24%;padding:3px;font:bold 11px Menlo,monospace}
 
 @media(max-width:540px){#roll{margin-left:48px}.lane:before{font-size:9px;right:calc(100% + 6px)}}
-.player:nth-child(1) .art{clip-path:polygon(42.5% 0%,100% 0%,100% 30%,72.75% 30%,72.75% 50.5%,65.5% 51%,64.25% 55%,42.5% 55%)}
-.player:nth-child(2) .art{clip-path:polygon(0% 0%,22.125% 0%,22.125% 52%,25.625% 56.25%,29.875% 57%,33.875% 56%,34% 51.5%,42.5% 51.5%,42.5% 100%,0% 100%)}
-.player:nth-child(3) .art{clip-path:polygon(100% 30%,72.75% 30%,72.75% 50.5%,65.5% 51%,64.25% 55%,42.5% 55%,42.5% 100%,100% 100%)}
-.player:nth-child(4) .art{clip-path:polygon(22.125% 0%,42.5% 0%,42.5% 51.5%,34% 51.5%,33.875% 56%,29.875% 57%,25.625% 56.25%,22.125% 52%)}
+.player:nth-child(1) .art{clip-path:polygon(41.44% 0.00%,73.33% 0.00%,73.33% 51.11%,68.89% 56.44%,41.44% 56.44%)}
+.player:nth-child(2) .art{clip-path:polygon(0.00% 0.00%,16.67% 0.00%,16.67% 21.11%,20.11% 27.78%,20.11% 51.56%,24.89% 55.33%,28.56% 55.33%,30.44% 52.89%,31.89% 51.11%,33.11% 50.22%,41.44% 51.56%,41.44% 100.00%,0.00% 100.00%)}
+.player:nth-child(3) .art{clip-path:polygon(73.33% 0.00%,100.00% 0.00%,100.00% 100.00%,41.44% 100.00%,41.44% 56.44%,68.89% 56.44%,73.33% 51.11%)}
+.player:nth-child(4) .art{clip-path:polygon(16.67% 0.00%,16.67% 21.11%,20.11% 27.78%,20.11% 51.56%,24.89% 55.33%,28.56% 55.33%,30.44% 52.89%,31.89% 51.11%,33.11% 50.22%,41.44% 51.56%,41.44% 0.00%)}
 </style>
 <main>
 <nav><a href="../">← 링크트리</a><b>임동우 · 해골 합주실</b></nav>
