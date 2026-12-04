@@ -60,7 +60,6 @@ const pc = note => (note % 12 + 12) % 12
 const beatsToSteps = 4
 const barsPerRound = 4
 const roundCount = 4
-const roundRestSeconds = 1
 const maxMeter = 7
 const listeningDelay = .13
 const noteNames = 'C D♭ D E♭ E F G♭ G A♭ A B♭ B'.split(' ')
@@ -167,13 +166,23 @@ function bestKey({ pitches, roots }) {
   return range(12).reduce((a, b) => strength(b) > strength(a) ? b : a)
 }
 
+function heardPianoChord(history, round, bar, cutoff) {
+  const piano = history.find(event => event.id === 1 && event.round === round && event.bar === bar
+    && event.at <= cutoff && event.pitches.length >= 3)
+  if (!piano) return null
+  const [root, third, seventh] = piano.pitches.map(pc)
+  const suffix = pc(third - root) === 3 ? 'm7' : pc(seventh - root) === 11 ? 'maj7' : '7'
+  return { notes: [root, third, pc(root + 7), seventh], label: noteNames[root] + suffix }
+}
+
 function followBand(player, history, at, round) {
   const evidence = hear(history, at - listeningDelay, round - 1)
   if (!evidence.pulses.length) return
   const bpm = median(evidence.pulses.map(pulse => pulse.bpm))
   const meter = Math.floor(median(evidence.pulses.map(pulse => pulse.meter)))
-  const key = bestKey(evidence) ?? player.key
-  const tempoResponse = [0, .46, .62, 1][round]
+  const home = heardPianoChord(history, round - 1, 0, at - listeningDelay)
+  const key = home?.notes[0] ?? bestKey(evidence) ?? player.key
+  const tempoResponse = [0, .88, .62, 1][round]
   player.bpm = Math.round(player.bpm + (bpm - player.bpm) * tempoResponse)
   player.meter += round === 3 ? meter - player.meter : Math.sign(meter - player.meter)
   if (round === 3) player.key = key
@@ -189,6 +198,8 @@ function chooseChord(player, history, round, bar, at) {
   const usual = player.progression[phraseBar]
   if (round === 0) return chord(player.key, usual)
   if (round === 3 && bar === 3) return chord(player.key, 7)
+  const accompaniment = heardPianoChord(history, round - 1, bar, at - listeningDelay)
+  if (accompaniment) return accompaniment
   const recent = history.filter(event => event.at >= at - 4)
   const heardRound = bar === 0 ? round - 1 : round
   const { pitches, roots } = hear(recent, at - listeningDelay, heardRound, round < 3 ? player.id : -1)
@@ -201,6 +212,10 @@ function chooseChord(player, history, round, bar, at) {
 
 function near(note, pitch) {
   return pitch + 12 * Math.round((note - pitch) / 12)
+}
+
+function fitMelody(note, pitches) {
+  return pitches.map(pitch => near(note, pitch)).reduce((a, b) => Math.abs(a - note) <= Math.abs(b - note) ? a : b)
 }
 
 function accompaniesKick(beat) {
@@ -217,15 +232,32 @@ function refreshListening(player, history, at, round) {
   player.listeningSpace = previous.length / duration > 9 ? 2.4 : 1.7
 }
 
-function chooseAttacks(player, history, round, bar, at) {
+function heardGroove(history, round, bar, at) {
+  const accents = history.filter(event => event.round === round - 1 && event.bar === bar
+    && event.at <= at - listeningDelay && (event.id === 0 || event.id === 2 && event.drum !== 'H'))
+  return {
+    bass: accents.filter(event => event.id === 0).map(event => event.step),
+    kicks: accents.filter(event => event.kick).map(event => event.step),
+    occupied: new Set(accents.map(event => event.step)),
+  }
+}
+
+function chooseAttacks(player, history, round, bar, at, groove) {
   const { id, meter } = player
   const length = meter * beatsToSteps
   const lastBeat = length - beatsToSteps
   if (id === 0) {
     const anchors = range(meter).filter(accompaniesKick).map(beat => beat * beatsToSteps)
-    return [...anchors, bar % 2 === 0 ? 7 : length - 1]
+    const kick = groove.kicks.find(step => step > 0 && step < length && step % 4 === 3)
+    return [...anchors, kick ?? (bar % 2 === 0 ? 7 : length - 1)]
   }
-  if (id === 1) return [2, 6, ...(meter > 4 ? [14] : []), bar % 2 === 0 ? lastBeat + 2 : lastBeat - 2]
+  if (id === 1) {
+    const middle = range(meter - 2).map(i => (i + 1) * beatsToSteps + 2)
+    const pressure = step => Number(groove.occupied.has(step)) * 2
+      + Number(groove.occupied.has(step - 1)) + Number(groove.occupied.has(step + 1))
+    middle.sort((a, b) => pressure(a) - pressure(b) || (bar % 2 ? b - a : a - b))
+    return [2, lastBeat + 2, middle[0]]
+  }
   if (id === 3) {
     const piano = history.findLast(event => event.id === 1 && event.at <= at - listeningDelay
       && event.at >= at - 4 && event.round >= round - 1)
@@ -242,9 +274,14 @@ function planMeasure(player, history, round, bar, at) {
   const tonic = chord(key, 0)
   const final = round === 3 && bar === barsPerRound - 1
   const opening = round === 0
-  const attacks = opening ? openingFills[id] : chooseAttacks(player, history, round, bar, at)
+  const groove = heardGroove(history, round, bar, at)
+  const attacks = opening ? openingFills[id] : chooseAttacks(player, history, round, bar, at, groove)
+  const length = meter * beatsToSteps
+  const drumAnswer = groove.bass.find(step => step >= 5 && step < length && step % 4 === 3)
+  const openingMelody = id === 3 && !opening ? history.filter(event => event.id === 3 && event.round === 0
+    && event.bar === bar && event.at <= at - listeningDelay).flatMap(event => event.pitches) : []
   const anchors = [[0, 8], [2, meter * beatsToSteps - 2], [0, 4], [1, 5]][id]
-  const steps = range(meter * beatsToSteps).map(step => {
+  const steps = range(length).map(step => {
     const beat = Math.floor(step / beatsToSteps)
     const downbeat = step % beatsToSteps === 0
     const cadence = final && beat === meter - 1
@@ -260,7 +297,8 @@ function planMeasure(player, history, round, bar, at) {
       if (downbeat) {
         if (cadence || (opening ? beat % 2 === 0 : accompaniesKick(beat))) notes = ['K', 'H']
         else notes = beat % 2 ? ['S', 'H'] : ['H']
-      } else if (round >= 2 && bar % 2 && step === meter * beatsToSteps - 1) notes = ['T']
+      } else if (step === drumAnswer) notes = ['K']
+      else if (round >= 2 && bar % 2 && step === length - 1) notes = ['T']
       else if (step % 2 === 0 || (opening ? attacks.includes(step) : round >= 2 && step % 8 === 3)) notes = ['H']
       const kitPattern = notes.length > 0
       if (!kitPattern) notes = ['H']
@@ -274,12 +312,18 @@ function planMeasure(player, history, round, bar, at) {
     let notes
     if (id === 0) notes = [near(register, downbeat ? root : fifth)]
     if (id === 1) {
-      notes = !opening || beat % 2 === 0
-        ? [near(53, root), near(58, third), near(63, seventh)] : [near(register, downbeat ? root : third)]
+      const wide = !opening && !cadence && !groove.occupied.has(step) && (bar + round + beat) % 2 === 0
+      if (!opening || beat % 2 === 0) {
+        notes = [near(53, root), near(wide ? 65 : 58, third), near(wide ? 70 : 63, seventh)]
+        if (wide && round >= 2) notes.push(near(74, fifth))
+      } else notes = [near(register, downbeat ? root : third)]
     }
     if (id === 3) {
       const melodic = harmony.notes[player.motif[(step + beat) % 4]]
-      notes = [near(register, step === 0 || cadence ? root : melodic)]
+      const earlier = openingMelody[Math.floor(step * openingMelody.length / length)]
+      const note = !cadence && earlier != null ? fitMelody(earlier, harmony.notes)
+        : near(register, step === 0 || cadence ? root : melodic)
+      notes = [note]
     }
     return { notes, anchor, preferred, chromatic: openingFill >= 0, register }
   })
@@ -327,10 +371,10 @@ class Ensemble {
     this.roundEnd = Infinity
   }
 
-  start(at) {
+  start(at, heardThrough = at) {
     for (const player of this.players) {
-      if (this.round) followBand(player, this.history, at - roundRestSeconds, this.round)
-      refreshListening(player, this.history, at - roundRestSeconds, this.round)
+      if (this.round) followBand(player, this.history, heardThrough, this.round)
+      refreshListening(player, this.history, heardThrough, this.round)
       player.at = at
       player.bar = 0
       player.step = 0
@@ -361,9 +405,14 @@ class Ensemble {
         return { kind: 'finish', at }
       }
       const round = this.round++
+      const { pulses } = hear(this.history, at - listeningDelay, round)
+      const reference = pulses.length ? pulses : this.players
+      const bpm = Math.round(median(reference.map(voice => voice.bpm))) * speed
+      const meter = Math.floor(median(reference.map(voice => voice.meter)))
+      const duration = meter * 60 / bpm
       this.roundEnd = Infinity
-      this.start(at + roundRestSeconds)
-      return { kind: 'rest', round, at }
+      this.start(at + duration, at)
+      return { kind: 'rest', round, at, duration, bpm, meter }
     }
 
     const { id, at } = player
@@ -384,7 +433,8 @@ class Ensemble {
     const { notes, drumPitch } = decideHit(player, plan, step, this.history, at, duration)
     if (notes.length && !muted[id]) {
       const pitches = id === 2 ? (drumPitch == null ? [] : [drumPitch]) : notes
-      this.history.push({ id, at, round: this.round, bar, step, speed, pitches, kick: id === 2 && notes.includes('K') })
+      this.history.push({ id, at, round: this.round, bar, step, speed, pitches,
+        drum: id === 2 ? notes[0] : null, kick: id === 2 && notes.includes('K') })
     }
     player.at += duration
     return { kind: 'step', id, at, round: this.round, bar, step, notes, drumPitch, duration, plan }
@@ -431,9 +481,9 @@ function play(i,n,t,step,dt){
 }
 const phaseNotes = [
   '네 연주자가 서로 다른 템포, 조성, 박자로 연주합니다.',
-  '서로의 강세와 음을 듣고 속도와 박자를 조절합니다.',
-  '비슷한 박과 조성에서 앞서 들은 음에 응답합니다.',
-  '같은 박과 조성에서 각자 다른 리듬으로 빈자리를 채웁니다.',
+  '기타가 첫 선율을 피아노가 연주한 코드에 맞추고, 베이스와 드럼이 박을 찾아갑니다.',
+  '피아노가 그루브에 맞춰 반주를 변주하고 네 악기가 한 번 더 서로 맞춥니다.',
+  '같은 박과 화성 위에서 네 악기가 마지막 네 마디를 연주합니다.',
 ]
 const phases = Array.from($('phases').children)
 const phaseNote = $('phase-note')
@@ -566,8 +616,8 @@ async function toggle() {
   tick()
 }
 
-function dampDuringRest(start) {
-  const restart = start + roundRestSeconds
+function dampDuringRest(start, duration) {
+  const restart = start + duration
   bus.gain.setValueAtTime(mixLevel, Math.max(ac.currentTime, start - .04))
   bus.gain.linearRampToValueAtTime(0, start)
   bus.gain.setValueAtTime(mixLevel, restart)
@@ -593,7 +643,7 @@ function tick() {
   while (ensemble.nextTime < time + .11) {
     const event = ensemble.advance(speed, muted)
     if (event.kind === 'finish') { end = event.at + 1.4; break }
-    if (event.kind === 'rest') dampDuringRest(event.at)
+    if (event.kind === 'rest') dampDuringRest(event.at, event.duration)
     if (event.kind === 'step') {
       const { id, at, step, duration, drumPitch } = event
       event.notes.forEach(note => play(id, note, at, step, duration))
