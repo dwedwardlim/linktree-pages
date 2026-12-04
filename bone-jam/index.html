@@ -20,8 +20,8 @@ button:hover{border-color:currentColor}
 button:active{transform:translateY(2px)}
 #play{background:#151515;color:white;border-color:transparent;min-width:132px}
 
-#band{position:relative;width:min(100%,100vh);margin:12px auto 18px;aspect-ratio:2}
-.art{position:absolute;inset:0;background:url(session.jpg?v=4) center/100% 100% no-repeat;mix-blend-mode:multiply;filter:grayscale(1) contrast(1.25)}
+#band{position:relative;width:min(100%,88vh);margin:12px auto 18px;aspect-ratio:5/3;overflow:hidden}
+.art{position:absolute;inset:0;background:url(session.jpg?v=5) center/100% 100% no-repeat;mix-blend-mode:multiply;filter:grayscale(1) contrast(1.25)}
 .lane.hit:before{color:white;background:black}
 .status{border-top:1px solid #55554d;padding:16px 0}
 #phase{font-weight:bold}
@@ -39,13 +39,13 @@ footer{margin-top:14px;color:#555;font-size:13px;line-height:1.6}
 .lane:before{content:attr(data-name);position:absolute;right:calc(100% + 10px);top:24%;padding:3px;font:bold 11px Menlo,monospace}
 
 @media(max-width:540px){#roll{margin-left:48px}.lane:before{font-size:9px;right:calc(100% + 6px)}}
-.player:nth-child(1) .art{clip-path:polygon(41.56% 0.00%,74.44% 0.00%,74.44% 42.00%,72.11% 46.67%,72.11% 56.67%,41.56% 56.67%)}
-.player:nth-child(2) .art{clip-path:polygon(0.00% 0.00%,15.56% 0.00%,15.56% 39.33%,20.11% 39.33%,21.22% 43.33%,22.33% 44.00%,23.56% 45.11%,24.67% 46.67%,25.44% 48.67%,25.44% 53.11%,25.78% 56.22%,41.56% 56.22%,41.56% 100.00%,0.00% 100.00%)}
-.player:nth-child(3) .art{clip-path:polygon(74.44% 0.00%,100.00% 0.00%,100.00% 100.00%,41.56% 100.00%,41.56% 56.67%,72.11% 56.67%,72.11% 46.67%,74.44% 42.00%)}
-.player:nth-child(4) .art{clip-path:polygon(15.56% 0.00%,15.56% 39.33%,20.11% 39.33%,21.22% 43.33%,22.33% 44.00%,23.56% 45.11%,24.67% 46.67%,25.44% 48.67%,25.44% 53.11%,25.78% 56.22%,41.56% 56.22%,41.56% 0.00%)}
-.player:nth-child(4) .art{translate:1.8% 0}
-.player:nth-child(2) .art{translate:-.8% 0}
-.player:nth-child(3) .art{translate:1% 0}
+.player:nth-child(1) .art{clip-path:polygon(42.78% 0.00%,42.78% 33.52%,46.56% 37.22%,46.56% 41.11%,43.33% 49.44%,43.33% 51.48%,48.56% 51.67%,49.89% 54.63%,50.00% 56.11%,67.67% 56.11%,73.89% 53.52%,73.56% 26.11%,71.67% 22.78%,68.33% 18.15%,68.33% 0.00%)}
+.player:nth-child(2) .art{clip-path:polygon(0.00% 0.00%,32.89% 0.00%,32.89% 14.26%,30.56% 17.78%,26.00% 25.00%,24.67% 37.04%,24.89% 59.44%,30.11% 61.67%,34.00% 61.67%,40.56% 58.33%,40.89% 51.67%,43.33% 51.48%,48.56% 51.67%,49.89% 54.63%,50.00% 56.11%,50.00% 100.00%,0.00% 100.00%)}
+.player:nth-child(3) .art{clip-path:polygon(100.00% 0.00%,68.33% 0.00%,68.33% 18.15%,71.67% 22.78%,73.56% 26.11%,73.89% 53.52%,67.67% 56.11%,50.00% 56.11%,50.00% 100.00%,100.00% 100.00%)}
+.player:nth-child(4) .art{clip-path:polygon(32.89% 0.00%,32.89% 14.26%,30.56% 17.78%,26.00% 25.00%,24.67% 37.04%,24.89% 59.44%,30.11% 61.67%,34.00% 61.67%,40.56% 58.33%,40.89% 51.67%,43.33% 51.48%,43.33% 49.44%,46.56% 41.11%,46.56% 37.22%,42.78% 33.52%,42.78% 0.00%)}
+
+.player:nth-child(2) .art{translate:-1% 1.5%}
+.player:nth-child(3) .art{translate:1% 1.5%}
 </style>
 <main>
 <nav><a href="../">← 링크트리</a><b>임동우 · 해골 합주실</b></nav>
