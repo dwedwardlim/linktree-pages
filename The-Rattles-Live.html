@@ -15,22 +15,19 @@
   #go[data-playing]:is(:hover,:focus-visible) #go-label{visibility:visible}
   .session{margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #e3dfda}
   #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px;padding:0}
-  #phases li{display:grid;place-items:center;min-height:29px;padding:3px 1px;border-radius:3px;background:#f0ede9;color:#62584d;font-size:clamp(.75rem,2.5vw,.875rem);font-weight:650;text-align:center;word-break:keep-all}
-  #phases [data-passed]{background:#e4cfc4;color:#633c2d}
-  #phases [aria-current]{background:#8b3b26;color:#fff}
-  .progress{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:1em;row-gap:2px;margin:0 0 7px}
-  #phase-note{margin:0;font-size:.875rem}
-  .details{display:flex;flex-wrap:wrap;gap:0 .7em}
-  #measure,#tempo{color:#62584d;font-size:.8125rem;font-variant-numeric:tabular-nums}
+  #phases li{position:relative;height:5px;border-radius:3px;background:#f0ede9}
+  #phases [data-passed]{background:#e4cfc4}
+  #phases [aria-current]{background:#8b3b26}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #score{display:grid;gap:3px}
-  .track{display:grid;grid-template-columns:3.25rem repeat(16,minmax(0,1fr));gap:clamp(2px,.6vw,5px);align-items:center;color:#62584d;font-size:.75rem;--voice:#443f38}
+  .track{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:clamp(2px,.6vw,5px);--voice:#443f38}
   .track[data-lane="0"]{--voice:#24675b}
   .track[data-lane="1"]{--voice:#76531d}
   .track[data-lane="2"]{--voice:#8b3b26}
   .track[data-lane="3"]{--voice:#534684}
   .track[data-muted]{opacity:.45}
   .step{height:7px;border-radius:2px;background:#efebe5}
-  .step:nth-child(4n + 2){box-shadow:-1px 0 #ae9f91}
+  .step:nth-child(4n + 1){box-shadow:-1px 0 #ae9f91}
   .step[data-note]{background:var(--voice);opacity:.56}
   .step[data-light]{opacity:.27}
   .step[data-current]{outline:1px solid #786f64;outline-offset:1px}
@@ -43,14 +40,14 @@
   </div>
   <section class="session" aria-label="합주 진행">
     <ol id="phases">
-      <li aria-current="step">음 탐색</li>
-      <li>박자 맞추기</li>
-      <li>화음 맞추기</li>
-      <li>합주 완성</li>
+      <li aria-current="step"><span class="sr-only">음 탐색</span></li>
+      <li><span class="sr-only">박자 맞추기</span></li>
+      <li><span class="sr-only">화음 맞추기</span></li>
+      <li><span class="sr-only">합주 완성</span></li>
     </ol>
-    <div class="progress">
+    <div class="sr-only">
       <p id="phase-note" role="status"></p>
-      <div class="details"><span id="measure"></span><span id="tempo"></span></div>
+      <div><span id="measure"></span><span id="tempo"></span></div>
     </div>
     <div id="score" aria-hidden="true"></div>
   </section>
@@ -290,18 +287,16 @@ const phases = Array.from($('phases').children)
 const phaseNote = $('phase-note')
 const measure = $('measure')
 const score = $('score')
-const tracks = ['베이스', '피아노', '드럼', '기타'].map((name, i) => {
+const tracks = range(4).map(i => {
   const row = document.createElement('div')
   row.className = 'track'
   row.dataset.lane = i
-  const label = document.createElement('span')
-  label.textContent = name
   const steps = range(stepsPerBar).map(() => {
     const step = document.createElement('span')
     step.className = 'step'
     return step
   })
-  row.append(label, ...steps)
+  row.append(...steps)
   score.append(row)
   return { row, steps }
 })
