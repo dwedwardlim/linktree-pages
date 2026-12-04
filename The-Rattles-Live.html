@@ -60,6 +60,7 @@ const pc = note => (note % 12 + 12) % 12
 const beatsToSteps = 4
 const barsPerRound = 4
 const roundCount = 4
+const timedRoundSeconds = 12
 const roundRestSeconds = 1
 const maxMeter = 7
 const listeningDelay = .13
@@ -67,7 +68,7 @@ const noteNames = 'C D♭ D E♭ E F G♭ G A♭ A B♭ B'.split(' ')
 const meters = [3, 4, 5, 6, 7]
 const tempoBands = [[80, 83, 86, 89], [93, 96, 99, 102], [107, 110, 113, 116], [120, 123, 126, 128]]
 const progressions = [[0, 5, 8, 7], [0, 3, 10, 5], [0, 8, 3, 7], [0, 7, 10, 8]]
-const openingFills = [[1, 3, 7], [2, 6, 11], [1, 5, 10], [3, 6, 9]]
+const openingFills = [[1, 3, 5, 7, 9, 11], [2, 3, 6, 7, 10, 11], [1, 2, 5, 6, 9, 10], [1, 2, 3, 6, 9, 11]]
 const chordTypes = {
   0: [[0, 3, 7, 10], 'm7'], 3: [[0, 4, 7, 11], 'maj7'],
   5: [[0, 3, 7, 10], 'm7'], 7: [[0, 4, 7, 10], '7'],
@@ -120,12 +121,12 @@ function hear(history, cutoff, round, ignoreId = -1) {
   const voices = history.filter(event => event.round === round && event.at <= cutoff && event.id !== ignoreId)
   for (const id of range(4)) {
     const events = voices.filter(event => event.id === id)
-    const beatCounts = range(barsPerRound).map(() => 0)
+    const beatCounts = new Map()
     const intervals = []
     let previousBeat
     for (const event of events) {
       if (event.step % beatsToSteps === 0) {
-        beatCounts[event.bar]++
+        beatCounts.set(event.bar, (beatCounts.get(event.bar) ?? 0) + 1)
         if (previousBeat?.bar === event.bar) {
           const beats = (event.step - previousBeat.step) / beatsToSteps
           intervals.push((event.at - previousBeat.at) * previousBeat.speed / beats)
@@ -137,7 +138,7 @@ function hear(history, cutoff, round, ignoreId = -1) {
       for (const note of event.pitches) pitches[pc(note)] += weight
       if (event.step === 0 && event.pitches.length) roots[pc(event.pitches[0])] += weight
     }
-    if (intervals.length) pulses.push({ bpm: Math.round(60 / median(intervals)), meter: Math.max(...beatCounts) })
+    if (intervals.length) pulses.push({ bpm: Math.round(60 / median(intervals)), meter: Math.max(...beatCounts.values()) })
   }
   return { pulses, pitches, roots }
 }
@@ -168,13 +169,14 @@ function followBand(player, history, at, round) {
 }
 
 function chooseChord(player, history, round, bar, at) {
-  const usual = player.progression[bar]
+  const phraseBar = bar % barsPerRound
+  const usual = player.progression[phraseBar]
   if (round === 0) return chord(player.key, usual)
   if (round === 3 && bar === 3) return chord(player.key, 7)
   const recent = history.filter(event => event.at >= at - 4)
   const heardRound = bar === 0 ? round - 1 : round
   const { pitches, roots } = hear(recent, at - listeningDelay, heardRound, round < 3 ? player.id : -1)
-  const options = round === 1 ? [usual, [0, 5, 3, 7][bar]] : [0, 3, 5, 7, 8, 10]
+  const options = round === 1 ? [usual, [0, 5, 3, 7][phraseBar]] : [0, 3, 5, 7, 8, 10]
   const candidates = options.map(degree => chord(player.key, degree))
   const strength = candidate => candidate.notes.reduce((sum, note) => sum + pitches[note], 0)
     + roots[candidate.notes[0]] * .6
@@ -205,7 +207,8 @@ function planMeasure(player, history, round, bar, at) {
     }
     const register = [35, 58, 0, 67][id]
     if (round === 0 && flourish) {
-      return { notes: [near(register, player.chromatic[bar * 3 + fill.indexOf(step)])] }
+      const index = (bar * fill.length + fill.indexOf(step)) % player.chromatic.length
+      return { notes: [near(register, player.chromatic[index])] }
     }
     if (!downbeat && !flourish) return { notes: [] }
     if (id === 0) return { notes: [near(register, downbeat ? root : fifth)] }
@@ -227,12 +230,14 @@ class Ensemble {
     this.round = 0
     this.finished = false
     this.roundEnd = Infinity
+    this.cutoff = Infinity
   }
 
   start(at) {
+    this.cutoff = this.round < roundCount - 1 ? at + timedRoundSeconds : Infinity
     for (const player of this.players) {
       if (this.round) followBand(player, this.history, at - roundRestSeconds, this.round)
-      player.at = at + (this.round === 0 ? player.id * .08 : 0)
+      player.at = at
       player.bar = 0
       player.step = 0
       player.plan = null
@@ -244,18 +249,19 @@ class Ensemble {
   }
 
   get nextTime() {
-    return this.finished ? Infinity : Math.min(this.nextPlayer.at, this.roundEnd)
+    return this.finished ? Infinity : Math.min(this.nextPlayer.at, this.cutoff, this.roundEnd)
   }
 
   delay(seconds) {
     for (const player of this.players) player.at += seconds
     this.roundEnd += seconds
+    this.cutoff += seconds
   }
 
   advance(speed, muted) {
     const player = this.nextPlayer
-    if (!Number.isFinite(player.at)) {
-      const at = this.roundEnd
+    if (player.at >= this.cutoff || !Number.isFinite(player.at)) {
+      const at = Math.min(this.cutoff, this.roundEnd)
       if (this.round === roundCount - 1) {
         this.finished = true
         return { kind: 'finish', at }
@@ -269,7 +275,7 @@ class Ensemble {
     const { id, at } = player
     if (player.plan && player.step === player.plan.steps.length) {
       player.bar++
-      if (player.bar === barsPerRound) {
+      if (this.round === roundCount - 1 && player.bar === barsPerRound) {
         player.at = Infinity
         if (!Number.isFinite(this.nextPlayer.at)) this.roundEnd = at
         return { kind: 'idle', id, at }
@@ -394,7 +400,8 @@ function showEvent(event) {
       cell.toggleAttribute('data-light', notes[0] === 'H')
     })
     if (event.id === 3) {
-      measure.textContent = `${event.bar + 1}/4마디 · ${event.plan.meter}/4 · ${event.plan.chord.label}`
+      const bar = event.round === roundCount - 1 ? `${event.bar + 1}/${barsPerRound}` : event.bar + 1
+      measure.textContent = `${bar}마디 · ${event.plan.meter}/4 · ${event.plan.chord.label}`
       tempo.textContent = `${Math.round(event.plan.bpm * speed)} BPM`
     }
   }
@@ -470,10 +477,9 @@ async function toggle() {
 
 function dampDuringRest(start) {
   const restart = start + roundRestSeconds
-  bus.gain.setValueAtTime(mixLevel, start)
-  bus.gain.linearRampToValueAtTime(0, start + .06)
-  bus.gain.setValueAtTime(0, restart - .025)
-  bus.gain.linearRampToValueAtTime(mixLevel, restart)
+  bus.gain.setValueAtTime(mixLevel, Math.max(ac.currentTime, start - .04))
+  bus.gain.linearRampToValueAtTime(0, start)
+  bus.gain.setValueAtTime(mixLevel, restart)
 }
 
 function playDrumTone(note, at) {
