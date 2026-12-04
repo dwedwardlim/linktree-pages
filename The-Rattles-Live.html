@@ -60,7 +60,6 @@ const pc = note => (note % 12 + 12) % 12
 const beatsToSteps = 4
 const barsPerRound = 4
 const roundCount = 4
-const timedRoundSeconds = 12
 const roundRestSeconds = 1
 const maxMeter = 7
 const listeningDelay = .13
@@ -97,6 +96,7 @@ function createPlayers(previous) {
     id, key, meter: signatures[id], progression: paths[id],
     bpm: pick(bands[id].filter(tempo => id !== 3 || tempo !== previous?.bpm)),
     chromatic: shuffle(range(12)), motif: pick([[0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 1, 2]]), plan: null,
+    listeningSpace: 1.7, lastAttack: -Infinity, chromaticIndex: 0,
   }))
 }
 
@@ -207,6 +207,16 @@ function accompaniesKick(beat) {
   return beat === 0 || beat % 4 === 2
 }
 
+function refreshListening(player, history, at, round) {
+  if (round === 0) return
+  const previous = history.filter(event => event.id !== player.id && event.round === round - 1
+    && event.at <= at - listeningDelay)
+  if (!previous.length) return
+  const duration = Math.max(1, at - previous[0].at)
+  // A crowded round makes the player listen for a longer opening next time.
+  player.listeningSpace = previous.length / duration > 9 ? 2.4 : 1.7
+}
+
 function chooseAttacks(player, history, round, bar, at) {
   const { id, meter } = player
   const length = meter * beatsToSteps
@@ -233,6 +243,7 @@ function planMeasure(player, history, round, bar, at) {
   const final = round === 3 && bar === barsPerRound - 1
   const opening = round === 0
   const attacks = opening ? openingFills[id] : chooseAttacks(player, history, round, bar, at)
+  const anchors = [[0, 8], [2, meter * beatsToSteps - 2], [0, 4], [1, 5]][id]
   const steps = range(meter * beatsToSteps).map(step => {
     const beat = Math.floor(step / beatsToSteps)
     const downbeat = step % beatsToSteps === 0
@@ -240,6 +251,10 @@ function planMeasure(player, history, round, bar, at) {
     const harmony = cadence ? tonic : selected
     const [root, third, fifth, seventh] = harmony.notes
     if (cadence && !downbeat) return { notes: [] }
+    const subdivision = step % beatsToSteps
+    const openingFill = opening ? attacks.indexOf(step) : -1
+    const anchor = cadence || (opening ? step === 0 || (openingFill >= 0 && openingFill < 3) : anchors.includes(step))
+    const preferred = anchor || attacks.includes(step) || (opening && downbeat)
     if (id === 2) {
       let notes = []
       if (downbeat) {
@@ -247,25 +262,60 @@ function planMeasure(player, history, round, bar, at) {
         else notes = beat % 2 ? ['S', 'H'] : ['H']
       } else if (round >= 2 && bar % 2 && step === meter * beatsToSteps - 1) notes = ['T']
       else if (step % 2 === 0 || (opening ? attacks.includes(step) : round >= 2 && step % 8 === 3)) notes = ['H']
+      const kitPattern = notes.length > 0
+      if (!kitPattern) notes = ['H']
       const drumPitch = notes.includes('K') ? near(36, root) : notes.includes('T') ? near(45, fifth) : null
-      return { notes, drumPitch }
+      return { notes, drumPitch, anchor, preferred: preferred || kitPattern }
     }
     const register = [35, 58, 0, 67][id]
-    if (opening && attacks.includes(step)) {
-      const index = (bar * attacks.length + attacks.indexOf(step)) % player.chromatic.length
-      return { notes: [near(register, player.chromatic[index])] }
-    }
-    if (!cadence && !attacks.includes(step) && !(opening && downbeat)) return { notes: [] }
-    if (id === 0) return { notes: [near(register, downbeat ? root : fifth)] }
+    const replySlot = id === 0 ? subdivision === 3 || downbeat && beat % 2 === 0
+      : id === 1 ? subdivision === 2 : subdivision % 2 === 1
+    if (!preferred && !replySlot) return { notes: [] }
+    let notes
+    if (id === 0) notes = [near(register, downbeat ? root : fifth)]
     if (id === 1) {
-      const notes = !opening || beat % 2 === 0
+      notes = !opening || beat % 2 === 0
         ? [near(53, root), near(58, third), near(63, seventh)] : [near(register, downbeat ? root : third)]
-      return { notes }
     }
-    const melodic = harmony.notes[player.motif[(step + beat) % 4]]
-    return { notes: [near(register, step === 0 || cadence ? root : melodic)] }
+    if (id === 3) {
+      const melodic = harmony.notes[player.motif[(step + beat) % 4]]
+      notes = [near(register, step === 0 || cadence ? root : melodic)]
+    }
+    return { notes, anchor, preferred, chromatic: openingFill >= 0, register }
   })
   return { bpm, meter, key, chord: selected, steps }
+}
+
+function decideHit(player, plan, step, history, at, duration) {
+  const offer = plan.steps[step]
+  if (!offer.notes.length) return { notes: [] }
+  if (!offer.anchor) {
+    const { id, listeningSpace } = player
+    const partner = [2, 3, 0, 1][id]
+    const now = at - listeningDelay
+    const room = now - duration * listeningSpace
+    const answer = now - duration * (listeningSpace + 1.6)
+    const nearby = new Set()
+    let heardPartner = false
+    for (let i = history.length - 1; i >= 0; i--) {
+      const event = history[i]
+      if (event.at > now || event.id === id) continue
+      if (event.at < answer) break
+      if (event.at >= room) nearby.add(event.id)
+      if (event.id === partner && (id !== 0 || event.kick)) heardPartner = true
+    }
+    if (nearby.size === 3) return { notes: [] }
+    const ownGap = at - player.lastAttack
+    const enters = offer.preferred ? nearby.size <= 1 || heardPartner || ownGap >= duration * 5
+      : heardPartner && ownGap >= duration * 1.8
+    if (!enters) return { notes: [] }
+  }
+  player.lastAttack = at
+  if (offer.chromatic) {
+    const pitch = player.chromatic[player.chromaticIndex++ % player.chromatic.length]
+    return { notes: [near(offer.register, pitch)] }
+  }
+  return { notes: offer.notes, drumPitch: offer.drumPitch }
 }
 
 class Ensemble {
@@ -275,17 +325,17 @@ class Ensemble {
     this.round = 0
     this.finished = false
     this.roundEnd = Infinity
-    this.cutoff = Infinity
   }
 
   start(at) {
-    this.cutoff = this.round < roundCount - 1 ? at + timedRoundSeconds : Infinity
     for (const player of this.players) {
       if (this.round) followBand(player, this.history, at - roundRestSeconds, this.round)
+      refreshListening(player, this.history, at - roundRestSeconds, this.round)
       player.at = at
       player.bar = 0
       player.step = 0
       player.plan = null
+      player.lastAttack = -Infinity
     }
   }
 
@@ -294,19 +344,18 @@ class Ensemble {
   }
 
   get nextTime() {
-    return this.finished ? Infinity : Math.min(this.nextPlayer.at, this.cutoff, this.roundEnd)
+    return this.finished ? Infinity : Math.min(this.nextPlayer.at, this.roundEnd)
   }
 
   delay(seconds) {
     for (const player of this.players) player.at += seconds
     this.roundEnd += seconds
-    this.cutoff += seconds
   }
 
   advance(speed, muted) {
     const player = this.nextPlayer
-    if (player.at >= this.cutoff || !Number.isFinite(player.at)) {
-      const at = Math.min(this.cutoff, this.roundEnd)
+    if (!Number.isFinite(player.at)) {
+      const at = this.roundEnd
       if (this.round === roundCount - 1) {
         this.finished = true
         return { kind: 'finish', at }
@@ -320,7 +369,7 @@ class Ensemble {
     const { id, at } = player
     if (player.plan && player.step === player.plan.steps.length) {
       player.bar++
-      if (this.round === roundCount - 1 && player.bar === barsPerRound) {
+      if (player.bar === barsPerRound) {
         player.at = Infinity
         if (!Number.isFinite(this.nextPlayer.at)) this.roundEnd = at
         return { kind: 'idle', id, at }
@@ -331,11 +380,11 @@ class Ensemble {
     player.plan ??= planMeasure(player, this.history, this.round, player.bar, at)
     const { bar, plan } = player
     const step = player.step++
-    const { notes, drumPitch } = plan.steps[step]
     const duration = 15 / (player.bpm * speed)
+    const { notes, drumPitch } = decideHit(player, plan, step, this.history, at, duration)
     if (notes.length && !muted[id]) {
       const pitches = id === 2 ? (drumPitch == null ? [] : [drumPitch]) : notes
-      this.history.push({ id, at, round: this.round, bar, step, speed, pitches })
+      this.history.push({ id, at, round: this.round, bar, step, speed, pitches, kick: id === 2 && notes.includes('K') })
     }
     player.at += duration
     return { kind: 'step', id, at, round: this.round, bar, step, notes, drumPitch, duration, plan }
@@ -439,18 +488,15 @@ function showEvent(event) {
   showPhase(event.round)
   if (event.step === 0) {
     showMeter(track, event.plan.steps.length)
-    track.cells.forEach((cell, i) => {
-      const notes = event.plan.steps[i]?.notes ?? []
-      cell.toggleAttribute('data-note', notes.length > 0)
-      cell.toggleAttribute('data-light', notes[0] === 'H')
-    })
+    track.cells.forEach(cell => { cell.removeAttribute('data-note'); cell.removeAttribute('data-light') })
     if (event.id === 3) {
-      const bar = event.round === roundCount - 1 ? `${event.bar + 1}/${barsPerRound}` : event.bar + 1
-      measure.textContent = `${bar}마디 · ${event.plan.meter}/4 · ${event.plan.chord.label}`
+      measure.textContent = `${event.bar + 1}/${barsPerRound}마디 · ${event.plan.meter}/4 · ${event.plan.chord.label}`
       tempo.textContent = `${Math.round(event.plan.bpm * speed)} BPM`
     }
   }
   track.cursor = track.cells[event.step]
+  track.cursor.toggleAttribute('data-note', event.notes.length > 0)
+  track.cursor.toggleAttribute('data-light', event.notes[0] === 'H')
   track.cursor.setAttribute('data-current', '')
   if (event.notes.length && event.notes[0] !== 'H') last[event.id] = event.at
 }
