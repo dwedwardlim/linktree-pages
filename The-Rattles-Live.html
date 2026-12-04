@@ -1,68 +1,237 @@
 <!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>The Rattles</title>
 <style>
-body{margin:0;display:grid;place-items:center;height:100vh;height:100dvh;background:white}
-main{position:relative;width:min(100vw,177.68vh);width:min(100vw,177.68dvh)}
-canvas{display:block;width:100%}
-button{position:absolute;left:44.1%;top:46%;width:16.3%;height:29.3%;border:0;padding:0;border-radius:50%;background:transparent;cursor:pointer;touch-action:manipulation}
-button:focus-visible{outline:3px solid #567}
-button:active{background:#0001}
-button[data-error]{outline:3px solid #b23}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#fff;color:#22201d;font:14px/1.4 system-ui,sans-serif}
+  main{width:min(100%,1100px,max(640px,calc(177.68svh - 320px)))}
+  .stage{position:relative}
+  canvas{display:block;width:100%;height:auto}
+  #go{position:absolute;left:44.1%;top:46%;width:16.3%;height:29.3%;display:grid;place-items:center;border:0;padding:0;border-radius:50%;background:transparent;cursor:pointer;touch-action:manipulation}
+  #go:focus-visible{outline:3px solid #8b3b26}
+  #go:active{background:#0001}
+  #go[data-error]{outline:3px solid #b23}
+  #go-label{position:absolute;bottom:5%;padding:.3em .65em;border-radius:2rem;background:#22201d;color:#fff;font:600 .875rem/1.25 system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+  #go[data-playing] #go-label{visibility:hidden}
+  #go[data-playing]:is(:hover,:focus-visible) #go-label{visibility:visible}
+  .session{margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #e3dfda}
+  #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px;padding:0}
+  #phases li{display:grid;place-items:center;min-height:29px;padding:3px 1px;border-radius:3px;background:#f0ede9;color:#62584d;font-size:clamp(.75rem,2.5vw,.875rem);font-weight:650;text-align:center;word-break:keep-all}
+  #phases [data-passed]{background:#e4cfc4;color:#633c2d}
+  #phases [aria-current]{background:#8b3b26;color:#fff}
+  .progress{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:1em;row-gap:2px;margin:0 0 7px}
+  #phase-note{margin:0;font-size:.875rem}
+  #measure{color:#62584d;font-size:.8125rem;font-variant-numeric:tabular-nums}
+  #score{display:grid;gap:3px}
+  .track{display:grid;grid-template-columns:3.25rem repeat(16,minmax(0,1fr));gap:clamp(2px,.6vw,5px);align-items:center;color:#62584d;font-size:.75rem;--voice:#443f38}
+  .track[data-lane="0"]{--voice:#24675b}
+  .track[data-lane="1"]{--voice:#76531d}
+  .track[data-lane="2"]{--voice:#8b3b26}
+  .track[data-lane="3"]{--voice:#534684}
+  .track[data-muted]{opacity:.45}
+  .step{height:7px;border-radius:2px;background:#efebe5}
+  .step:nth-child(4n + 2){box-shadow:-1px 0 #ae9f91}
+  .step[data-note]{background:var(--voice);opacity:.56}
+  .step[data-light]{opacity:.27}
+  .step[data-current]{outline:1px solid #786f64;outline-offset:1px}
+  .step[data-note][data-current]{opacity:1;outline:2px solid var(--voice)}
 </style>
-<main><canvas id="stage" aria-label="해골 밴드"></canvas><button id="go" aria-label="연주 시작"></button></main>
+<main>
+  <div class="stage">
+    <canvas id="stage" aria-label="해골 밴드"></canvas>
+    <button id="go" type="button" aria-label="연주 시작"><span id="go-label">연주 시작</span></button>
+  </div>
+  <section class="session" aria-label="합주 진행">
+    <ol id="phases">
+      <li aria-current="step">음 탐색</li>
+      <li>박자 맞추기</li>
+      <li>화음 맞추기</li>
+      <li>합주 완성</li>
+    </ol>
+    <div class="progress">
+      <p id="phase-note" role="status"></p>
+      <span id="measure"></span>
+    </div>
+    <div id="score" aria-hidden="true"></div>
+  </section>
+</main>
 <!-- Sample credits: N. Brosowsky, tonejs-instruments
 https://github.com/nbrosowsky/tonejs-instruments (CC BY 3.0 https://creativecommons.org/licenses/by/3.0/)
 Acoustic kit via https://github.com/Tonejs/audio/tree/master/drum-samples from https://github.com/cwilso/web-audio-samples
 Samples trimmed, converted to mono, normalized and transposed. -->
 <script>
-const pick=a=>a[Math.floor(Math.random()*a.length)], range=n=>Array.from({length:n},(_,i)=>i), pc=n=>(n%12+12)%12
-const scale=[0,2,3,5,7,9,10], names='C D♭ D E♭ E F G♭ G A♭ A B♭ B'.split(' ')
-let key,hook
-function tone(i){return key+scale[i%7]+12*Math.floor(i/7)}
-function chord(i){return [0,2,4,6].map(j=>tone(i+j))}
-function near(n,tones){return tones.map(x=>x+12*Math.round((n-x)/12)).sort((a,b)=>Math.abs(a-n)-Math.abs(b-n))[0]}
-function compose(prev,r){
- if(!prev){key=pick([0,2,4,5,7]);hook=range(5).map(()=>tone(pick([0,1,2,3,4,6,7]))+60)}
- return range(4).map(b=>{
- let old=prev?.[b], lanes=range(4).map(()=>range(8).map(()=>[])), [bass,piano,drums,gtr]=lanes
- let candidates=[0,1,2,3,4,6], d=pick(candidates)
- if(old){
-  // Vote using sounding pitch classes, emphasizing downbeats and bass roots.
-  function vote(i){
-   let c=chord(i).map(pc), score=0
-   for(let l of [0,1,3]) old.lanes[l].forEach((ns,t)=>ns.forEach(n=>{
-    score+=(t%4?1:1.6)*(c.includes(pc(n))?1:0)/ns.length
-    if(l===0&&pc(n)===c[0])score+=t?0.5:2
-   }))
-   return score
+const range = count => Array.from({ length: count }, (_, i) => i)
+const pick = items => items[Math.floor(Math.random() * items.length)]
+const pc = note => (note % 12 + 12) % 12
+const stepsPerBar = 16
+const barsPerRound = 4
+const noteNames = 'C D♭ D E♭ E F G♭ G A♭ A B♭ B'.split(' ')
+const pitchedLanes = [0, 1, 3]
+
+// All four rounds play the same four bars. The opening phrase gives the band
+// something to respond to, then the bass and kick find more shared attacks.
+const rhythms = [
+  {
+    bass: [[0, 3, 6, 9, 14], [1, 4, 7, 10, 15], [0, 2, 6, 11, 14], [1, 5, 8, 11, 15]],
+    piano: [[2, 7, 11], [0, 6, 13], [3, 8, 15], [0, 6, 10]],
+    kick: [[1, 5, 8, 12], [0, 3, 8, 13], [1, 4, 9, 13], [0, 4, 9, 14]],
+    guitar: [[1, 2, 5, 8, 12, 13], [2, 3, 5, 9, 11, 14], [1, 4, 5, 7, 12, 13], [3, 4, 7, 9, 12, 14]],
+  },
+  {
+    bass: [[0, 3, 8, 13, 15], [0, 4, 8, 11, 15]],
+    piano: [[2, 6, 11, 14], [2, 7, 12, 15]],
+    kick: [[0, 7, 8, 11], [0, 6, 8, 14]],
+    guitar: [[1, 2, 5, 8, 12, 13], [2, 3, 6, 9, 11, 14]],
+  },
+  {
+    bass: [[0, 3, 7, 8, 10, 15], [0, 3, 7, 8, 12, 15]],
+    piano: [[0, 5, 8, 13], [0, 6, 8, 12]],
+    kick: [[0, 7, 8, 11], [0, 7, 8, 14]],
+    guitar: [[2, 3, 6, 8, 11, 12, 15], [2, 3, 6, 8, 10, 11, 14]],
+  },
+  {
+    bass: [[0, 3, 7, 8, 10, 14, 15], [0, 3, 7, 8, 10, 12, 13]],
+    piano: [[0, 1, 6, 8, 9, 12], [0, 1, 6, 8, 9, 12]],
+    kick: [[0, 3, 8, 10, 14], [0, 3, 8, 10, 12]],
+    guitar: [[0, 2, 3, 6, 7, 10, 12, 13, 15], [0, 2, 3, 6, 7, 10, 12]],
+  },
+]
+
+const harmony = [
+  [0, [0, 3, 7, 10], 'm7'],
+  [3, [0, 4, 7, 11], 'maj7'],
+  [5, [0, 3, 7, 10], 'm7'],
+  [8, [0, 4, 7, 11], 'maj7'],
+  [7, [0, 4, 7, 10], '7'],
+]
+const cadences = [[0, 2, 3, 4], [0, 1, 2, 4], [0, 3, 2, 4]]
+
+function shuffle(items) {
+  const result = [...items]
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[result[i], result[j]] = [result[j], result[i]]
   }
-  d=candidates.sort((x,y)=>vote(y)-vote(x))[0]
- }
- let c=chord(d), root=near(35,[c[0]])
- let kicks=old?[0,...range(8).filter(t=>t&&t!==2&&t!==6&&old.lanes[0][t].length)]:pick([[0,3,4],[0,4,7],[0,3,5],[0,4]])
- if(kicks.length===1)kicks.push(4)
- if(r>=2)kicks=[...new Set([...kicks,...range(8).filter(t=>old.lanes[2][t].includes("K"))])]
- let bt=old?range(8).filter(t=>old.lanes[2][t].includes('K')||(r>=2&&kicks.includes(t))):pick([[0,3,7],[0,4,5],[0,1,4],[0,5]])
- for(let t of bt)bass[t]=[!old?near(36,[tone(pick([0,2,3,4,6]))]):!t?root:pick([root,root,root+7,root+12])]
- let gaps=range(7).slice(1).filter(t=>!old?.lanes[3][t].length)
- let pt=old?[0,pick(gaps.length?gaps:[5])]:pick([[1,5],[0,3,6],[2,7]])
- for(let t of pt)piano[t]=c.slice(1).map(n=>near(58,[n]))
- let source=old&&r>=2?prev[b%2].lanes[3]:old?.lanes[3]
- let gt=source?range(8).filter(t=>source[t].length):pick([[0,2,3,6],[1,4,5],[0,3,5,7],[2,4,7]])
- gt.forEach((t,j)=>{
-  let n=source?source[t][0]:hook[(j+b)%5]
-  if(old&&j===gt.length-1)n=near(pick([66,71,74]),old.lanes[1].flat())
-  if(r>=3&&b===3&&j===gt.length-1)n=near(69,[c[0]])
-  gtr[t]=[old?near(Math.min(77,Math.max(60,n)),c):n]
- })
- for(let t of range(8)){
-  if(kicks.includes(t))drums[t].push('K')
-  if(t===2||t===6)drums[t].push('S')
-  if(b===3&&r>=2&&t===7)drums[t].push('T')
-  drums[t].push('H')
- }
- return {lanes,label:old?names[pc(c[0])]+['m7','m7','maj7','7','m7','ø','maj7'][d]:'—'}
- })
+  return result
+}
+
+function emptyBar() {
+  return { lanes: range(4).map(() => range(stepsPerBar).map(() => [])) }
+}
+
+function layDrums(lane, kickSteps, round, barIndex) {
+  kickSteps.forEach(step => lane[step].push('K'))
+  const snares = round === 0 ? [[5, 13], [4, 11], [6, 12], [3, 11]][barIndex] : [4, 12]
+  snares.forEach(step => lane[step].push('S'))
+  if (round >= 2 && barIndex === 3) {
+    const fill = round === 2 ? [13, 15] : [9, 11]
+    fill.forEach(step => lane[step].push('T'))
+  }
+  const hats = round < 2 ? [0, 2, 4, 6, 8, 10, 12, 14] : [0, 2, 3, 4, 6, 8, 10, 11, 12, 14, 15]
+  hats.forEach(step => lane[step].push('H'))
+}
+
+function openingRound() {
+  // Each melodic instrument gets its own shuffled chromatic deck.
+  const decks = pitchedLanes.map(() => shuffle(range(12)))
+  const registers = [31, 54, 62]
+  const { bass, piano, kick, guitar } = rhythms[0]
+  return range(barsPerRound).map(barIndex => {
+    const bar = emptyBar()
+    ;[bass, piano, guitar].forEach((patterns, player) => {
+      const lane = bar.lanes[pitchedLanes[player]]
+      patterns[barIndex].forEach(step => {
+        const register = registers[player]
+        const pitch = decks[player].shift() ?? pick(range(12))
+        lane[step].push(register + pc(pitch - register))
+      })
+    })
+    layDrums(bar.lanes[2], kick[barIndex], 0, barIndex)
+    return bar
+  })
+}
+
+function bestProgression(opening) {
+  let best = -Infinity
+  let choices = []
+  for (const key of range(12)) {
+    const chords = harmony.map(([degree, intervals, suffix]) => {
+      const root = pc(key + degree)
+      return { pitches: intervals.map(interval => pc(root + interval)), label: noteNames[root] + suffix }
+    })
+    for (const cadence of cadences) {
+      const progression = cadence.map(index => chords[index])
+      let score = 0
+      opening.forEach((bar, b) => pitchedLanes.forEach(i => {
+        bar.lanes[i].forEach((notes, step) => notes.forEach(note => {
+          if (progression[b].pitches.includes(pc(note))) score += step % 4 === 0 ? 2 : 1
+          if (i === 0 && step < 4 && progression[b].pitches[0] === pc(note)) score += 2
+        }))
+      }))
+      if (score > best) { best = score; choices = [] }
+      if (score === best) choices.push(progression)
+    }
+  }
+  return pick(choices)
+}
+
+function nearestPitch(note, pitches) {
+  return pitches.map(pitch => pitch + 12 * Math.round((note - pitch) / 12))
+    .reduce((a, b) => Math.abs(a - note) <= Math.abs(b - note) ? a : b)
+}
+
+function arrangedBar(opening, progression, round, barIndex) {
+  const bar = emptyBar()
+  const [bass, piano, drums, guitar] = bar.lanes
+  const closing = round === 3 && barIndex === barsPerRound - 1
+  const pattern = round === 3 ? Number(closing) : barIndex % 2
+  const rhythm = rhythms[round]
+  bar.chord = progression[barIndex]
+  if (closing) bar.resolve = progression[0]
+  const chordAt = step => bar.resolve && step >= 12 ? bar.resolve : bar.chord
+  const source = [0, 1, 3].map(i => opening.lanes[i].flat())
+
+  rhythm.bass[pattern].forEach((step, i) => {
+    const { pitches } = chordAt(step)
+    const root = nearestPitch(35, [pitches[0]])
+    const pitch = round === 1 && i % 3 === 2
+      ? nearestPitch(root - 1, range(12).filter(note => !pitches.includes(note)))
+      : step % 4 !== 0 && i % 4 === 1 ? nearestPitch(root + 7, [pitches[2]]) : root
+    bass[step].push(pitch)
+  })
+
+  rhythm.piano[pattern].forEach((step, i) => {
+    const { pitches } = chordAt(step)
+    if (round === 1 && i % 2) {
+      piano[step].push(nearestPitch(source[1][i % source[1].length], range(12).filter(note => !pitches.includes(note))))
+    } else {
+      const targets = [55, 60, 65]
+      piano[step] = pitches.slice(1).map((pitch, voice) => nearestPitch(targets[voice], [pitch]))
+    }
+  })
+
+  const contour = [0, 1, 2, 1, 3, 2, 0, 1, 2]
+  rhythm.guitar[pattern].forEach((step, i) => {
+    const { pitches } = chordAt(step)
+    const target = source[2][i % source[2].length]
+    if (round === 3) {
+      const pitch = pitches[contour[i]]
+      guitar[step].push(nearestPitch(67 + contour[i] * 2, [pitch]))
+    } else {
+      const passing = (round === 1 && i % 3 === 1) || (round === 2 && i === 1)
+      const options = passing ? range(12).filter(note => !pitches.includes(note)) : pitches
+      guitar[step].push(nearestPitch(target, options))
+    }
+  })
+
+  layDrums(drums, rhythm.kick[pattern], round, barIndex)
+  return bar
+}
+
+function composeSong() {
+  const opening = openingRound()
+  const progression = bestProgression(opening)
+  opening.forEach((bar, i) => { bar.chord = progression[i] })
+  return [opening, ...range(3).map(i => opening.map((bar, b) => arrangedBar(bar, progression, i + 1, b)))]
 }
 
 const $=id=>document.getElementById(id),go=$('go')
@@ -91,7 +260,7 @@ function play(i,n,t,step,dt){
  src.buffer=samples[root]
  src.playbackRate.value=i===2?1+(Math.random()-.5)*.016:2**((n-root)/12)
  const vol=[.39,.11,{K:.57,S:.41,H:step%2?.13:.22,T:.36}[n],.28][i]
- g.gain.setValueAtTime(vol*(.94+.1*Math.random())*(step%2?.9:1),t)
+ g.gain.setValueAtTime(vol*(.96+.08*Math.random())*(step%4===0?1:step%2?.78:.9),t)
  if(i!==2){
  const hold=dt*[2.2,2.7,0,2][i]
  g.gain.setTargetAtTime(0,t+hold,i===1?.16:.09)
@@ -103,66 +272,177 @@ function play(i,n,t,step,dt){
  src.connect(g).connect(channels[i]);src.start(t)
  src.onended=()=>{src.disconnect();g.disconnect()}
 }
-let song=[],queue=[],pos=0,next=0,running=false,finished=false,serial=0,last=[-10,-10,-10,-10],end=Infinity
-
-function show(k,time){
- song[k>>5][k>>3&3].lanes.forEach((l,i)=>{if(l[k%8].length&&l[k%8][0]!=='H')last[i]=time})
-}
-function reset(fresh){
- if(bus){bus.disconnect();bus=null;channels=null}
- running=finished=false;queue=[];pos=0;end=Infinity;last.fill(-10)
- if(fresh){serial++;song=[compose(null,0)]}
-
- draw(0)
-}
-function state(){go.setAttribute('aria-label',running?'일시정지':finished?'다시 듣기':pos?'이어 듣기':'연주 시작')}
-async function toggle(){
- if(running){running=false;await ac.suspend();return}
- if(finished)reset(false)
- ac??=new AudioContext()
- await ac.resume()
- if(document.hidden){await ac.suspend();return}
- if(!bus){setup();next=ac.currentTime+.045}
- running=true;tick()
-}
-function tick(){
- if(!running)return
- let t=ac.currentTime
- if(next<t)next=t+.025
- while(pos<128&&next<t+.12){
- let r=pos>>5,b=pos>>3&3,s=pos%8,dt=30/bpm
- song[r]??=compose(song[r-1],r)
- song[r][b].lanes.forEach((line,i)=>line[s].forEach(n=>play(i,n,next,s,dt)))
- queue.push([pos++,next]);next+=dt
- if(pos===128)end=next+1.4
- }
- while(queue.length&&queue[0][1]<=t)show(...queue.shift())
- draw(t)
-
- if(t>=end){running=false;finished=true;state()}
-}
-let busy=false
-async function action(fn){
- if(busy)return
- busy=true;delete go.dataset.error
- try{await fn();state()}
- catch(e){console.error(e);reset(false);go.dataset.error='';go.setAttribute('aria-label','재생 실패. 다시 시도')}
- finally{busy=false}
-}
-go.onclick=()=>action(toggle)
-document.addEventListener('keydown',e=>{
- if(e.repeat||e.metaKey||e.ctrlKey||e.altKey)return
- if(e.code==='KeyN')action(async()=>{let auto=running;reset(true);if(auto)await toggle()})
- if(e.code==='ArrowRight')bpm=Math.min(128,bpm+16)
- if(e.code==='ArrowLeft')bpm=Math.max(80,bpm-16)
- if(/^[1-4]$/.test(e.key)){
- let i=+e.key-1;muted[i]=!muted[i]
- channels?.[i].gain.setTargetAtTime(+!muted[i],ac.currentTime,.012)
-  if(!running)draw(ac?.currentTime??0)
- }
+const phaseNotes = [
+  '베이스·피아노·기타가 각자 12음을 탐색합니다.',
+  '베이스가 드럼 킥의 박자를 따라갑니다.',
+  '박자를 더 맞추고 같은 화음을 찾아갑니다.',
+  '같은 리듬과 화음 위에서 기타 선율을 반복합니다.',
+]
+const phases = Array.from($('phases').children)
+const phaseNote = $('phase-note')
+const measure = $('measure')
+const score = $('score')
+const tracks = ['베이스', '피아노', '드럼', '기타'].map((name, i) => {
+  const row = document.createElement('div')
+  row.className = 'track'
+  row.dataset.lane = i
+  const label = document.createElement('span')
+  label.textContent = name
+  const steps = range(stepsPerBar).map(() => {
+    const step = document.createElement('span')
+    step.className = 'step'
+    return step
+  })
+  row.append(label, ...steps)
+  score.append(row)
+  return { row, steps }
 })
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)action(toggle)})
-setInterval(tick,25)
+
+let shownPhase = -1, shownBar, shownChord, shownStep = -1
+function renderScore(round, barIndex, step) {
+  const bar = song[round][barIndex]
+  const chord = bar.resolve && step >= 12 ? bar.resolve : bar.chord
+  if (round !== shownPhase) {
+    phases.forEach((phase, i) => {
+      if (i === round) phase.setAttribute('aria-current', 'step')
+      else phase.removeAttribute('aria-current')
+      phase.toggleAttribute('data-passed', i < round)
+    })
+    phaseNote.textContent = phaseNotes[round]
+    shownPhase = round
+  }
+  if (bar !== shownBar) {
+    tracks.forEach(({ steps }, i) => steps.forEach((cell, t) => {
+      const notes = bar.lanes[i][t]
+      cell.toggleAttribute('data-note', notes.length > 0)
+      cell.toggleAttribute('data-light', notes[0] === 'H')
+    }))
+  }
+  if (bar !== shownBar || chord !== shownChord) {
+    const kick = bar.lanes[2].map(notes => notes.includes('K'))
+    const paired = kick.filter((hit, i) => hit && bar.lanes[0][i].length).length
+    const harmony = round >= 2 ? ` · ${chord.label}` : ''
+    measure.textContent = `${barIndex + 1}/4마디 · 베이스·킥 일치 ${paired}/${kick.filter(Boolean).length}${harmony}`
+    shownBar = bar
+    shownChord = chord
+  }
+  if (step !== shownStep) {
+    tracks.forEach(({ steps }) => {
+      steps[shownStep]?.removeAttribute('data-current')
+      steps[step]?.setAttribute('data-current', '')
+    })
+    shownStep = step
+  }
+}
+
+const stepsPerRound = stepsPerBar * barsPerRound
+const songLength = stepsPerRound * phases.length
+const goLabel = $('go-label')
+let song = [], queue = [], pos = 0, next = 0, running = false, finished = false
+let serial = 0, last = [-10, -10, -10, -10], end = Infinity
+
+function locate(index) {
+  return [Math.floor(index / stepsPerRound), Math.floor(index / stepsPerBar) % barsPerRound, index % stepsPerBar]
+}
+
+function show(index, time) {
+  const [round, bar, step] = locate(index)
+  song[round][bar].lanes.forEach((lane, i) => {
+    if (lane[step].length && lane[step][0] !== 'H') last[i] = time
+  })
+  renderScore(round, bar, step)
+}
+
+function reset(fresh) {
+  if (bus) { bus.disconnect(); bus = null; channels = null }
+  running = finished = false
+  queue = []
+  pos = 0
+  end = Infinity
+  last.fill(-10)
+  if (fresh) { serial++; song = composeSong() }
+  shownPhase = -1
+  renderScore(0, 0, -1)
+  draw(0)
+}
+
+function state() {
+  const label = running ? '일시정지' : finished ? '다시 듣기' : pos ? '이어 듣기' : '연주 시작'
+  go.toggleAttribute('data-playing', running)
+  go.setAttribute('aria-label', label)
+  goLabel.textContent = label
+}
+
+async function toggle() {
+  if (running) { running = false; await ac.suspend(); return }
+  if (finished) reset(false)
+  ac ??= new AudioContext()
+  await ac.resume()
+  if (document.hidden) { await ac.suspend(); return }
+  if (!bus) { setup(); next = ac.currentTime + .045 }
+  running = true
+  tick()
+}
+
+function tick() {
+  if (!running) return
+  const time = ac.currentTime
+  if (next < time) next = time + .025
+  while (pos < songLength && next < time + .12) {
+    const [round, bar, step] = locate(pos)
+    const duration = 15 / bpm
+    song[round][bar].lanes.forEach((lane, i) => {
+      lane[step].forEach(note => play(i, note, next, step, duration))
+    })
+    queue.push([pos++, next])
+    next += duration
+    if (pos === songLength) end = next + 1.4
+  }
+  while (queue.length && queue[0][1] <= time) show(...queue.shift())
+  draw(time)
+  if (time >= end) {
+    running = false
+    finished = true
+    phaseNote.textContent = '합주를 마쳤습니다.'
+    state()
+  }
+}
+
+let busy = false
+async function action(fn) {
+  if (busy) return
+  busy = true
+  delete go.dataset.error
+  try { await fn(); state() }
+  catch (error) {
+    console.error(error)
+    reset(false)
+    state()
+    go.dataset.error = ''
+    goLabel.textContent = '재생 다시 시도'
+    go.setAttribute('aria-label', '재생 실패. 다시 시도')
+  } finally { busy = false }
+}
+
+go.onclick = () => action(toggle)
+document.addEventListener('keydown', event => {
+  if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+  if (event.code === 'KeyN') action(async () => { const resume = running; reset(true); if (resume) await toggle() })
+  if (event.code === 'ArrowRight' || event.code === 'ArrowLeft') {
+    event.preventDefault()
+    bpm = Math.max(80, Math.min(128, bpm + (event.code === 'ArrowRight' ? 16 : -16)))
+  }
+  if (/^[1-4]$/.test(event.key)) {
+    const i = Number(event.key) - 1
+    muted[i] = !muted[i]
+    tracks[i].row.toggleAttribute('data-muted', muted[i])
+    channels?.[i].gain.setTargetAtTime(+!muted[i], ac.currentTime, .012)
+    if (!running) draw(ac?.currentTime ?? 0)
+  }
+})
+document.addEventListener('visibilitychange', () => { if (document.hidden && running) action(toggle) })
+setInterval(tick, 25)
+
 const cv=$('stage'),ctx=cv.getContext('2d'),art=new Image(),reduce=matchMedia('(prefers-reduced-motion: reduce)')
 cv.width=1672;cv.height=941
 const heads=[
