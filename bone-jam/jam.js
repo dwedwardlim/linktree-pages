@@ -1,16 +1,14 @@
 "use strict";
 const pick = list => list[Math.floor(Math.random()*list.length)];
-const colors = ["#ff653b","#d5fa47","#ff5ea1","#44e2db"];
 const names = ["DRUMS","BASS","GUITAR","KEYS"];
 const players = names.map((name,i)=>{
   const el = document.createElement("div");
   el.className="player";
-  el.style.setProperty("--ink",colors[i]);
-  el.innerHTML='<div class="art"></div><span class="label">'+name+'</span>';
+  el.innerHTML='<div class="art"></div>';
   band.append(el);
   const lane=document.createElement("div");
   lane.className="lane";
-  lane.style.setProperty("--ink",colors[i]);
+  lane.dataset.name=name;
   roll.insertBefore(lane,cursor);
   return {el,lane};
 });
@@ -35,7 +33,7 @@ function improvise(role,key){
     }
     rhythm.forEach((x,j)=>{
       if(role===0) add(x,0,1,.95);
-      if(role===1) add(x,root+(j?pick([0,0,7,12]):0),j?1.6:2.7,j?.8:1);
+      if(role===1) add(x,root+(j?pick([0,0,7,12]):0),j?1.6:2.7,j ? 0.8:1);
       if(role===2) add(x,root+24+tones[motif[j]],pick([1,2,2.6]),.85);
       if(role===3){
         add(x,root+12+third(degree),j?3:5,.7);
@@ -44,7 +42,7 @@ function improvise(role,key){
     });
     if(!role){
       [4,12].forEach(x=>add(x,1,1,1));
-      for(let x=0;x<16;x+=2) add(x,2,.65,x%4?.55:.8);
+      for(let x=0;x<16;x+=2) add(x,2,.65,x%4 ? 0.55:.8);
     }
     return events;
   });
@@ -106,7 +104,7 @@ function respond(agent,after){
       const root=peers[1].bars[b][0].p;
       const pitches=[0,third(root-key),7,12].map(t=>root+t+(role===2?24:0));
       n.p=pick(pitches.filter(p=>p!==n.p));
-    } else n.v=n.v>.65?.5:.85;
+    } else n.v=n.v>.65 ? 0.5:.85;
     n.changed=true;
   }
   const leader=peers[role===2?1:0].offset;
@@ -156,7 +154,7 @@ function sound(n,t){
     const gain=audio.createGain();
     gain.connect(bus);
     gain.gain.setValueAtTime(0,start);
-    gain.gain.linearRampToValueAtTime(level*n.v,start+(n.role===3?.025:.004));
+    gain.gain.linearRampToValueAtTime(level*n.v,start+(n.role===3 ? 0.025:.004));
     gain.gain.exponentialRampToValueAtTime(level*n.v*.09,end);
     gain.gain.linearRampToValueAtTime(0,end+.045);
     let src;
@@ -183,7 +181,7 @@ function sound(n,t){
       voice("noise",1350,.19,.19);
       voice("triangle",205,.15,.13,145);
     }
-    if(n.p===2) voice("noise",7400,.09,n.x===14?.19:.055);
+    if(n.p===2) voice("noise",7400,.09,n.x===14 ? 0.19:.055);
   }else if(n.role===1){
     voice("triangle",f,.24,duration*1.25);
     voice("sine",2*f,.075,duration);
@@ -228,14 +226,14 @@ function tick(){
     player.hit=now;
     if(!matchMedia("(prefers-reduced-motion: reduce)").matches){
       player.motion?.cancel();
-      const distance=n.role===0&&n.p===2?3:10;
+      const distance=n.role===0&&n.p===2 ? 0.5 : 1.35;
       player.motion=player.el.firstChild.animate([
-        {transform:"translateY(-"+distance+"px)",filter:"brightness(1.28)"},
-        {transform:"none",filter:"none"}
+        {transform:"translateY(-"+distance+"%)"},
+        {transform:"none"}
       ],{duration:220,easing:"ease-out"});
     }
   }
-  players.forEach(p=>p.el.classList.toggle("hit",now-p.hit<.12));
+  players.forEach(p=>p.lane.classList.toggle("hit",now-p.hit<.12));
   frame=requestAnimationFrame(tick);
 }
 function reset(){
@@ -246,7 +244,7 @@ function reset(){
   current.scheduled=0;
   next=null;
   cursor.style.left="0";
-  players.forEach(p=>{p.hit=-1;p.el.classList.remove("hit")});
+  players.forEach(p=>{p.hit=-1;p.lane.classList.remove("hit")});
   display(current);
 }
 async function toggle(freshStart=false){

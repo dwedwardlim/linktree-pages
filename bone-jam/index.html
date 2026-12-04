@@ -6,42 +6,43 @@
 <link rel="icon" href="../pavicon.png">
 <style>
 *{box-sizing:border-box}
-body{background:#0b0b0b;color:#f4f1e4;font:14px Arial,sans-serif;margin:0}
+body{background:white;color:#151515;font:14px Arial,sans-serif;margin:0}
 main{width:min(1140px,92%);margin:0 auto;padding:24px 0 36px}
 nav,header,.controls,.status,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
 nav{border-bottom:1px solid #484843;padding-bottom:14px;font-size:13px}
 a{color:inherit;text-decoration:none}
-nav b,.mono,.label{font-family:Menlo,monospace;letter-spacing:.06em}
+nav b,.mono{font-family:Menlo,monospace;letter-spacing:.06em}
 header{padding:24px 0 12px}
-h1{font:italic 1000 clamp(55px,8.7vw,120px)/.88 "Arial Black",Arial,sans-serif;letter-spacing:-.087em;margin:0;transform:skew(-5deg);white-space:nowrap}
-h1 span{color:#d5fa47;font-style:normal;font-size:.68em;vertical-align:12%;margin:0 .09em}
+h1{font:italic 1000 clamp(55px,7vw,92px)/.88 "Arial Black",Arial,sans-serif;letter-spacing:-.087em;margin:0;transform:skew(-5deg);white-space:nowrap}
+h1 span{color:#151515;font-style:normal;font-size:.68em;vertical-align:12%;margin:0 .09em}
 button{cursor:pointer;background:transparent;border:1px solid #66665e;color:inherit;border-radius:30px;padding:14px 23px;font:700 16px Arial,sans-serif}
 button:hover{border-color:currentColor}
 button:active{transform:translateY(2px)}
-#play{background:#d5fa47;color:black;border-color:transparent;min-width:132px}
-#band{display:grid;grid-template-columns:repeat(4,1fr);padding:10px 0 28px}
-.player{text-align:center;min-width:0}
-.art{background:url(band.jpg) no-repeat;mix-blend-mode:lighten}
-.label{display:inline-block;color:var(--ink);font-weight:bold;font-size:13px}
-.label:before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border:1px solid;border-radius:50%}
-.hit .label:before{background:currentColor}
+#play{background:#151515;color:white;border-color:transparent;min-width:132px}
+
+#band{position:relative;width:min(100%,100vh);margin:12px auto 18px;aspect-ratio:2}
+.art{position:absolute;inset:0;background:url(session.jpg) center/100% 100% no-repeat;mix-blend-mode:multiply;filter:grayscale(1) contrast(1.07)}
+.lane.hit:before{color:white;background:black}
 .status{border-top:1px solid #55554d;padding:16px 0}
 #phase{font-weight:bold}
 .mono{font-size:13px}
 #roll{position:relative}
-.lane{position:relative;height:42px;background-color:#181817;border-bottom:2px solid #0b0b0b;background-image:linear-gradient(90deg,#54544e 1px,transparent 1px),linear-gradient(90deg,#2b2b29 1px,transparent 1px);background-size:25% 100%,6.25% 100%}
-.note{position:absolute;background:var(--ink);border-radius:2px;min-width:3px;height:4px}
-.changed{outline:1px solid white;box-shadow:0 0 6px #fff7}
-#cursor{position:absolute;top:0;bottom:0;width:2px;background:white;pointer-events:none}
-#cursor:before{content:"";position:absolute;top:-5px;left:-4px;border:5px solid transparent;border-top-color:white}
-footer{margin-top:14px;color:#b7b6af;font-size:13px;line-height:1.6}
-@media(max-width:760px){header{flex-direction:column;gap:19px}h1{font-size:14vw}main{padding-top:16px}.controls button{padding:10px 21px;font-size:14px}.label,.mono{font-size:11px}footer{display:block}#band{padding-bottom:18px}}
-@media(max-width:540px){#band{grid-template-columns:repeat(2,1fr);row-gap:10px}.art{max-width:128px;margin:auto}.status{font-size:12px}.lane{height:35px}.note{height:3px}}
-.player:nth-child(1) .art{width:99.36305732484077%;margin:auto;aspect-ratio:156/300;background-size:384.61538461538464% 100%;background-position:0% center;max-width:min(257.4px,23.4vh)}
-.player:nth-child(2) .art{width:91.71974522292994%;margin:auto;aspect-ratio:144/300;background-size:416.6666666666667% 100%;background-position:34.21052631578947% center;max-width:min(237.6px,21.599999999999998vh)}
-.player:nth-child(3) .art{width:91.0828025477707%;margin:auto;aspect-ratio:143/300;background-size:419.5804195804196% 100%;background-position:65.64551422319475% center;max-width:min(235.95px,21.45vh)}
-.player:nth-child(4) .art{width:100%;margin:auto;aspect-ratio:157/300;background-size:382.1656050955414% 100%;background-position:100% center;max-width:min(259.05px,23.55vh)}
-@media(max-width:540px){.player:nth-child(n) .art{max-width: min(105px,11vh)}#band{align-items:end}}
+.lane{position:relative;height:42px;background-color:#f4f4f4;border-bottom:2px solid white;background-image:linear-gradient(90deg,#aaa 1px,transparent 1px),linear-gradient(90deg,#ddd 1px,transparent 1px);background-size:25% 100%,6.25% 100%}
+.note{position:absolute;background:#171717;border-radius:2px;min-width:3px;height:4px}
+.changed{background:white;outline:1.5px solid black}
+#cursor{position:absolute;top:0;bottom:0;width:2px;background:black;pointer-events:none}
+#cursor:before{content:"";position:absolute;top:-5px;left:-4px;border:5px solid transparent;border-top-color:black}
+footer{margin-top:14px;color:#555;font-size:13px;line-height:1.6}
+@media(max-width:760px){header{flex-direction:column;gap:19px}h1{font-size:14vw}main{padding-top:16px}.controls button{padding:10px 21px;font-size:14px}.mono{font-size:11px}footer{display:block}}
+@media(max-width:540px){.status{font-size:12px}.lane{height:35px}.note{height:3px}}
+#roll{margin-left:64px}
+.lane:before{content:attr(data-name);position:absolute;right:calc(100% + 10px);top:24%;padding:3px;font:bold 11px Menlo,monospace}
+
+@media(max-width:540px){#roll{margin-left:48px}.lane:before{font-size:9px;right:calc(100% + 6px)}}
+.player:nth-child(1) .art{clip-path:polygon(42.5% 0%,100% 0%,100% 30%,72.75% 30%,72.75% 50.5%,65.5% 51%,64.25% 55%,42.5% 55%)}
+.player:nth-child(2) .art{clip-path:polygon(0% 0%,22.125% 0%,22.125% 52%,25.625% 56.25%,29.875% 57%,33.875% 56%,34% 51.5%,42.5% 51.5%,42.5% 100%,0% 100%)}
+.player:nth-child(3) .art{clip-path:polygon(100% 30%,72.75% 30%,72.75% 50.5%,65.5% 51%,64.25% 55%,42.5% 55%,42.5% 100%,100% 100%)}
+.player:nth-child(4) .art{clip-path:polygon(22.125% 0%,42.5% 0%,42.5% 51.5%,34% 51.5%,33.875% 56%,29.875% 57%,25.625% 56.25%,22.125% 52%)}
 </style>
 <main>
 <nav><a href="../">← 링크트리</a><b>임동우 · 해골 합주실</b></nav>
@@ -49,7 +50,7 @@ footer{margin-top:14px;color:#b7b6af;font-size:13px;line-height:1.6}
 <section id="band" aria-label="연주자"></section>
 <div class="status"><span id="phase" aria-live="polite"></span><span class="mono" id="info"></span></div>
 <section id="roll" aria-label="4마디 악보"><div id="cursor"></div></section>
-<footer><span>네 해골이 4마디마다 서로의 음과 리듬을 듣고 자기 파트를 바꿉니다.</span><span>▱ 흰 테두리는 바뀐 음표</span></footer>
+<footer><span>네 해골이 4마디마다 서로의 음과 리듬을 듣고 자기 파트를 바꿉니다.</span><span>▱ 바뀐 음표</span></footer>
 </main>
-<script src="jam.js"></script>
+<script src="jam.js?v=2"></script>
 </html>
