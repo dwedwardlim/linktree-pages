@@ -20,7 +20,8 @@
   #phases [aria-current]{background:#8b3b26;color:#fff}
   .progress{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:1em;row-gap:2px;margin:0 0 7px}
   #phase-note{margin:0;font-size:.875rem}
-  #measure{color:#62584d;font-size:.8125rem;font-variant-numeric:tabular-nums}
+  .details{display:flex;flex-wrap:wrap;gap:0 .7em}
+  #measure,#tempo{color:#62584d;font-size:.8125rem;font-variant-numeric:tabular-nums}
   #score{display:grid;gap:3px}
   .track{display:grid;grid-template-columns:3.25rem repeat(16,minmax(0,1fr));gap:clamp(2px,.6vw,5px);align-items:center;color:#62584d;font-size:.75rem;--voice:#443f38}
   .track[data-lane="0"]{--voice:#24675b}
@@ -49,7 +50,7 @@
     </ol>
     <div class="progress">
       <p id="phase-note" role="status"></p>
-      <span id="measure"></span>
+      <div class="details"><span id="measure"></span><span id="tempo"></span></div>
     </div>
     <div id="score" aria-hidden="true"></div>
   </section>
@@ -130,22 +131,25 @@ function layDrums(lane, kickSteps, round, barIndex) {
   hats.forEach(step => lane[step].push('H'))
 }
 
-function openingRound() {
+function openingRound(previousLead, rhythmOffset) {
   // Each melodic instrument gets its own shuffled chromatic deck.
   const decks = pitchedLanes.map(() => shuffle(range(12)))
+  const guitarDeck = decks[2]
+  if (guitarDeck[0] === previousLead) [guitarDeck[0], guitarDeck[1]] = [guitarDeck[1], guitarDeck[0]]
   const registers = [31, 54, 62]
   const { bass, piano, kick, guitar } = rhythms[0]
   return range(barsPerRound).map(barIndex => {
     const bar = emptyBar()
+    const pattern = (barIndex + rhythmOffset) % barsPerRound
     ;[bass, piano, guitar].forEach((patterns, player) => {
       const lane = bar.lanes[pitchedLanes[player]]
-      patterns[barIndex].forEach(step => {
+      patterns[pattern].forEach(step => {
         const register = registers[player]
         const pitch = decks[player].shift() ?? pick(range(12))
         lane[step].push(register + pc(pitch - register))
       })
     })
-    layDrums(bar.lanes[2], kick[barIndex], 0, barIndex)
+    layDrums(bar.lanes[2], kick[pattern], 0, pattern)
     return bar
   })
 }
@@ -179,7 +183,7 @@ function nearestPitch(note, pitches) {
     .reduce((a, b) => Math.abs(a - note) <= Math.abs(b - note) ? a : b)
 }
 
-function arrangedBar(opening, progression, round, barIndex) {
+function arrangedBar(opening, progression, round, barIndex, contour) {
   const bar = emptyBar()
   const [bass, piano, drums, guitar] = bar.lanes
   const closing = round === 3 && barIndex === barsPerRound - 1
@@ -209,7 +213,6 @@ function arrangedBar(opening, progression, round, barIndex) {
     }
   })
 
-  const contour = [0, 1, 2, 1, 3, 2, 0, 1, 2]
   rhythm.guitar[pattern].forEach((step, i) => {
     const { pitches } = chordAt(step)
     const target = source[2][i % source[2].length]
@@ -227,11 +230,16 @@ function arrangedBar(opening, progression, round, barIndex) {
   return bar
 }
 
-function composeSong() {
-  const opening = openingRound()
+function composeSong(previousLead) {
+  const opening = openingRound(previousLead, pick(range(barsPerRound)))
   const progression = bestProgression(opening)
+  const contour = pick([
+    [0, 1, 2, 1, 3, 2, 0, 1, 2],
+    [2, 3, 2, 0, 1, 2, 0, 2, 1],
+    [0, 2, 3, 2, 1, 3, 0, 1, 0],
+  ])
   opening.forEach((bar, i) => { bar.chord = progression[i] })
-  return [opening, ...range(3).map(i => opening.map((bar, b) => arrangedBar(bar, progression, i + 1, b)))]
+  return [opening, ...range(3).map(i => opening.map((bar, b) => arrangedBar(bar, progression, i + 1, b, contour)))]
 }
 
 const $=id=>document.getElementById(id),go=$('go')
@@ -338,6 +346,33 @@ function renderScore(round, barIndex, step) {
 const stepsPerRound = stepsPerBar * barsPerRound
 const songLength = stepsPerRound * phases.length
 const goLabel = $('go-label')
+const tempo = $('tempo')
+const startingTempos = [80, 88, 96, 104, 112, 120, 128]
+const takeStorageKey = 'the-rattles:last-take'
+let lastTake = readLastTake()
+
+function readLastTake() {
+  try {
+    const take = JSON.parse(localStorage.getItem(takeStorageKey))
+    if (take && Number.isInteger(take.bpm) && take.bpm >= 80 && take.bpm <= 128 &&
+        Number.isInteger(take.lead) && take.lead >= 0 && take.lead < 12) return take
+  } catch {
+    // Playback also works when browser storage is unavailable.
+  }
+  return null
+}
+
+function rememberTake() {
+  const firstGuitarNote = song[0][0].lanes[3].find(notes => notes.length)[0]
+  lastTake = { bpm, lead: pc(firstGuitarNote) }
+  try { localStorage.setItem(takeStorageKey, JSON.stringify(lastTake)) } catch {
+    // The in-memory take still prevents repeats until this page closes.
+  }
+}
+
+function renderTempo() {
+  tempo.textContent = `${bpm} BPM`
+}
 let song = [], queue = [], pos = 0, next = 0, running = false, finished = false
 let serial = 0, last = [-10, -10, -10, -10], end = Infinity
 
@@ -360,14 +395,20 @@ function reset(fresh) {
   pos = 0
   end = Infinity
   last.fill(-10)
-  if (fresh) { serial++; song = composeSong() }
+  if (fresh) {
+    serial++
+    song = composeSong(lastTake?.lead)
+    const previousTempo = serial > 1 ? bpm : lastTake?.bpm
+    bpm = pick(startingTempos.filter(candidate => candidate !== previousTempo && candidate !== lastTake?.bpm))
+    renderTempo()
+  }
   shownPhase = -1
   renderScore(0, 0, -1)
   draw(0)
 }
 
 function state() {
-  const label = running ? '일시정지' : finished ? '다시 듣기' : pos ? '이어 듣기' : '연주 시작'
+  const label = running ? '일시정지' : finished ? '새 연주 시작' : pos ? '이어 듣기' : '연주 시작'
   go.toggleAttribute('data-playing', running)
   go.setAttribute('aria-label', label)
   goLabel.textContent = label
@@ -375,11 +416,15 @@ function state() {
 
 async function toggle() {
   if (running) { running = false; await ac.suspend(); return }
-  if (finished) reset(false)
+  if (finished) reset(true)
   ac ??= new AudioContext()
   await ac.resume()
   if (document.hidden) { await ac.suspend(); return }
-  if (!bus) { setup(); next = ac.currentTime + .045 }
+  if (!bus) {
+    setup()
+    next = ac.currentTime + .045
+    rememberTake()
+  }
   running = true
   tick()
 }
@@ -431,6 +476,7 @@ document.addEventListener('keydown', event => {
   if (event.code === 'ArrowRight' || event.code === 'ArrowLeft') {
     event.preventDefault()
     bpm = Math.max(80, Math.min(128, bpm + (event.code === 'ArrowRight' ? 16 : -16)))
+    renderTempo()
   }
   if (/^[1-4]$/.test(event.key)) {
     const i = Number(event.key) - 1
