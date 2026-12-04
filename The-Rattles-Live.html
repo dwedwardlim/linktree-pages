@@ -27,8 +27,8 @@
   .step:nth-child(4n + 1){box-shadow:-1px 0 #ae9f91}
   .step[data-note]{background:var(--voice);opacity:.56}
   .step[data-light]{opacity:.27}
-  .step[data-current]{outline:1px solid #786f64;outline-offset:1px}
-  .step[data-note][data-current]{opacity:1;outline:2px solid var(--voice)}
+  .step[data-current]:not([data-note]){background:#e5dfd7}
+  .step[data-note][data-current]{opacity:1;outline:2px solid var(--voice);outline-offset:1px}
 </style>
 <main>
   <div class="stage">
@@ -112,8 +112,31 @@ function median(values) {
   return (ordered[middle] + ordered[Math.floor((ordered.length - 1) / 2)]) / 2
 }
 
-// Beat and bar accents tag actual attacks. No player can read another one's
-// private tempo, key, chart, or future notes.
+function estimatePulse(events) {
+  const intervals = []
+  const entrances = []
+  let previous
+  for (const event of events) {
+    if (previous?.bar === event.bar) {
+      const beats = (event.step - previous.step) / beatsToSteps
+      intervals.push((event.at - previous.at) * previous.speed / beats)
+    } else entrances.push(event)
+    previous = event
+  }
+  if (!intervals.length) return null
+  const beatLength = median(intervals)
+  const barLengths = []
+  for (let i = 1; i < entrances.length; i++) {
+    const left = entrances[i - 1], right = entrances[i]
+    const entranceOffset = (right.step - left.step) / beatsToSteps
+    const barLength = ((right.at - left.at) * left.speed / beatLength - entranceOffset) / (right.bar - left.bar)
+    if (Math.round(barLength) >= meters[0] && Math.round(barLength) <= maxMeter) barLengths.push(barLength)
+  }
+  const lastBeat = Math.max(...events.map(event => Math.floor(event.step / beatsToSteps) + 1))
+  return { bpm: Math.round(60 / beatLength), meter: barLengths.length ? Math.round(median(barLengths)) : Math.max(meters[0], lastBeat) }
+}
+
+// Recover a pulse from audible attacks even when a voice skips some beats.
 function hear(history, cutoff, round, ignoreId = -1) {
   const pulses = []
   const pitches = range(12).map(() => 0)
@@ -121,24 +144,17 @@ function hear(history, cutoff, round, ignoreId = -1) {
   const voices = history.filter(event => event.round === round && event.at <= cutoff && event.id !== ignoreId)
   for (const id of range(4)) {
     const events = voices.filter(event => event.id === id)
-    const beatCounts = new Map()
-    const intervals = []
-    let previousBeat
+    const pulse = estimatePulse(events)
+    if (pulse) pulses.push(pulse)
+    let previousBar = -1
     for (const event of events) {
-      if (event.step % beatsToSteps === 0) {
-        beatCounts.set(event.bar, (beatCounts.get(event.bar) ?? 0) + 1)
-        if (previousBeat?.bar === event.bar) {
-          const beats = (event.step - previousBeat.step) / beatsToSteps
-          intervals.push((event.at - previousBeat.at) * previousBeat.speed / beats)
-        }
-        previousBeat = event
-      }
-      const accent = event.step === 0 ? 3 : event.step % beatsToSteps === 0 ? 1 : .22
+      const entrance = event.bar !== previousBar
+      const accent = event.step === 0 ? 3 : entrance ? 1.75 : event.step % beatsToSteps === 0 ? 1 : .22
       const weight = accent * (id === 2 ? .35 : 1) / Math.max(1, event.pitches.length)
       for (const note of event.pitches) pitches[pc(note)] += weight
-      if (event.step === 0 && event.pitches.length) roots[pc(event.pitches[0])] += weight
+      if (entrance && event.pitches.length) roots[pc(event.pitches[0])] += weight
+      previousBar = event.bar
     }
-    if (intervals.length) pulses.push({ bpm: Math.round(60 / median(intervals)), meter: Math.max(...beatCounts.values()) })
   }
   return { pulses, pitches, roots }
 }
@@ -187,38 +203,67 @@ function near(note, pitch) {
   return pitch + 12 * Math.round((note - pitch) / 12)
 }
 
+function accompaniesKick(beat) {
+  return beat === 0 || beat % 4 === 2
+}
+
+function chooseAttacks(player, history, round, bar, at) {
+  const { id, meter } = player
+  const length = meter * beatsToSteps
+  const lastBeat = length - beatsToSteps
+  if (id === 0) {
+    const anchors = range(meter).filter(accompaniesKick).map(beat => beat * beatsToSteps)
+    return [...anchors, bar % 2 === 0 ? 7 : length - 1]
+  }
+  if (id === 1) return [2, 6, ...(meter > 4 ? [14] : []), bar % 2 === 0 ? lastBeat + 2 : lastBeat - 2]
+  if (id === 3) {
+    const piano = history.findLast(event => event.id === 1 && event.at <= at - listeningDelay
+      && event.at >= at - 4 && event.round >= round - 1)
+    const answerBeat = piano ? 1 + (Math.floor(piano.step / beatsToSteps) % (meter - 1)) : meter - 1
+    const pickup = bar % 2 === 0 ? [1, 3, 4] : [1, 5, 7]
+    return [...pickup, answerBeat * beatsToSteps + 1, answerBeat * beatsToSteps + 3]
+  }
+  return []
+}
+
 function planMeasure(player, history, round, bar, at) {
   const { id, bpm, meter, key } = player
   const selected = chooseChord(player, history, round, bar, at)
   const tonic = chord(key, 0)
   const final = round === 3 && bar === barsPerRound - 1
-  const fill = round === 0 ? openingFills[id] : round === 1 ? [2, 7, 9] : [2, 3, 7, 10, 11]
+  const opening = round === 0
+  const attacks = opening ? openingFills[id] : chooseAttacks(player, history, round, bar, at)
   const steps = range(meter * beatsToSteps).map(step => {
     const beat = Math.floor(step / beatsToSteps)
     const downbeat = step % beatsToSteps === 0
-    const harmony = final && beat === meter - 1 ? tonic : selected
+    const cadence = final && beat === meter - 1
+    const harmony = cadence ? tonic : selected
     const [root, third, fifth, seventh] = harmony.notes
-    const flourish = fill.includes(step) || (round >= 2 && step % 8 === 7 && beat < meter - 1)
+    if (cadence && !downbeat) return { notes: [] }
     if (id === 2) {
-      const notes = downbeat ? [(beat % 2 === 0 || (final && beat === meter - 1)) ? 'K' : 'S', 'H']
-        : flourish ? [step % 4 === 3 ? 'T' : 'H'] : step % 2 === 0 ? ['H'] : []
+      let notes = []
+      if (downbeat) {
+        if (cadence || (opening ? beat % 2 === 0 : accompaniesKick(beat))) notes = ['K', 'H']
+        else notes = beat % 2 ? ['S', 'H'] : ['H']
+      } else if (round >= 2 && bar % 2 && step === meter * beatsToSteps - 1) notes = ['T']
+      else if (step % 2 === 0 || (opening ? attacks.includes(step) : round >= 2 && step % 8 === 3)) notes = ['H']
       const drumPitch = notes.includes('K') ? near(36, root) : notes.includes('T') ? near(45, fifth) : null
       return { notes, drumPitch }
     }
     const register = [35, 58, 0, 67][id]
-    if (round === 0 && flourish) {
-      const index = (bar * fill.length + fill.indexOf(step)) % player.chromatic.length
+    if (opening && attacks.includes(step)) {
+      const index = (bar * attacks.length + attacks.indexOf(step)) % player.chromatic.length
       return { notes: [near(register, player.chromatic[index])] }
     }
-    if (!downbeat && !flourish) return { notes: [] }
+    if (!cadence && !attacks.includes(step) && !(opening && downbeat)) return { notes: [] }
     if (id === 0) return { notes: [near(register, downbeat ? root : fifth)] }
     if (id === 1) {
-      const notes = downbeat && (beat % 2 === 0 || final && beat === meter - 1)
+      const notes = !opening || beat % 2 === 0
         ? [near(53, root), near(58, third), near(63, seventh)] : [near(register, downbeat ? root : third)]
       return { notes }
     }
     const melodic = harmony.notes[player.motif[(step + beat) % 4]]
-    return { notes: [near(register, step === 0 || final && beat === meter - 1 ? root : melodic)] }
+    return { notes: [near(register, step === 0 || cadence ? root : melodic)] }
   })
   return { bpm, meter, key, chord: selected, steps }
 }
@@ -339,7 +384,7 @@ const phaseNotes = [
   '네 연주자가 서로 다른 템포, 조성, 박자로 연주합니다.',
   '서로의 강세와 음을 듣고 속도와 박자를 조절합니다.',
   '비슷한 박과 조성에서 앞서 들은 음에 응답합니다.',
-  '같은 박과 조성으로 모여 다음 화음을 고릅니다.',
+  '같은 박과 조성에서 각자 다른 리듬으로 빈자리를 채웁니다.',
 ]
 const phases = Array.from($('phases').children)
 const phaseNote = $('phase-note')
