@@ -2,32 +2,33 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>The Rattles</title>
 <style>
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#fff;color:#222;font:14px/1.4 system-ui,sans-serif}
+  body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#fff;color:#22201d;font:14px/1.4 system-ui,sans-serif}
   main{width:min(100%,1100px,max(640px,calc(177.68svh - 320px)))}
   .stage{position:relative}
   canvas{display:block;width:100%;height:auto}
   #go{position:absolute;left:44.1%;top:46%;width:16.3%;height:29.3%;display:grid;place-items:center;border:0;padding:0;border-radius:50%;background:transparent;cursor:pointer;touch-action:manipulation}
-  #go:focus-visible{outline:3px solid #252525}
+  #go:focus-visible{outline:3px solid #8b3b26}
   #go:active{background:#0001}
   #go[data-error]{outline:3px solid #b23}
-  .session{--score-ink:#252525;--icon-width:clamp(18px,4.6vw,25px);--step-gap:clamp(2px,.6vw,5px);margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #dedede}
-  #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px calc(var(--icon-width) + var(--step-gap));padding:0}
-  #phases li{position:relative;height:5px;border-radius:3px;background:#eeeeee}
-  #phases [data-passed]{background:#bfbfbf}
-  #phases [aria-current]{background:var(--score-ink)}
+  .session{margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #e3dfda}
+  #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px;padding:0}
+  #phases li{position:relative;height:5px;border-radius:3px;background:#f0ede9}
+  #phases [data-passed]{background:#e4cfc4}
+  #phases [aria-current]{background:#8b3b26}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #score{display:grid;gap:3px}
-  .track{display:grid;grid-template-columns:var(--icon-width) minmax(0,1fr);gap:var(--step-gap);align-items:center;color:var(--score-ink)}
-  .track-icon{display:block;width:min(100%,19px);height:17px;justify-self:center;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
-  .track-steps{display:grid;grid-template-columns:repeat(var(--prefix-cells,15),max(0px,calc((100% + var(--step-gap))*var(--step-share,.0625) - var(--step-gap)))) minmax(0,1fr);gap:var(--step-gap);min-width:0}
+  .track{display:grid;grid-template-columns:repeat(var(--steps,16),minmax(0,1fr));gap:clamp(2px,.6vw,5px);--voice:#443f38}
+  .track[data-lane="0"]{--voice:#24675b}
+  .track[data-lane="1"]{--voice:#76531d}
+  .track[data-lane="2"]{--voice:#8b3b26}
+  .track[data-lane="3"]{--voice:#534684}
   .track[data-muted]{opacity:.45}
-  .step{height:7px;border-radius:2px;background:#e8e8e8}
-  .step[data-beat]{box-shadow:-1px 0 #a3a3a3}
-  .step[data-measure]{box-shadow:-1px 0 #666}
-  .step[data-note]{background:currentColor;opacity:.56}
+  .step{height:7px;border-radius:2px;background:#efebe5}
+  .step:nth-child(4n + 1){box-shadow:-1px 0 #ae9f91}
+  .step[data-note]{background:var(--voice);opacity:.56}
   .step[data-light]{opacity:.27}
-  .step[data-current]:not([data-note]){background:#cdcdcd}
-  .step[data-note][data-current]{opacity:1;outline:2px solid currentColor;outline-offset:1px}
+  .step[data-current]:not([data-note]){background:#e5dfd7}
+  .step[data-note][data-current]{opacity:1;outline:2px solid var(--voice);outline-offset:1px}
 </style>
 <main>
   <div class="stage">
@@ -46,24 +47,6 @@
       <div><span id="measure"></span><span id="tempo"></span></div>
     </div>
     <div id="score" aria-hidden="true"></div>
-    <template id="score-icons">
-      <svg class="track-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path d="m12 11 7-8 2 1-7 10m-2-3c-2-2.2-4.5-1.5-4.4.5.1 1.2-.5 1.5-1.9 2-2.3.7-2.9 3-1.5 5 1.6 2.2 5 2.5 7.2.3 1.6-1.6 1.3-3.8 2.6-4.8m-7 2 2 1.7"/>
-      </svg>
-      <svg class="track-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <rect x="2.5" y="5.5" width="19" height="13" rx="1.6"/>
-        <path d="M6 12.7v5.8m4-5.8v5.8m4-12.2v12.2m4-5.8v5.8"/>
-        <path d="M4.9 6h2.2v6.7H4.9zm4 0h2.2v6.7H8.9zm8 0h2.2v6.7h-2.2z" fill="currentColor" stroke="none"/>
-      </svg>
-      <svg class="track-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <ellipse cx="12" cy="10.5" rx="8" ry="3"/>
-        <path d="M4 10.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6M8 13.1v5.7m8-5.7v5.7M5 3l7 6m7-6-7 6"/>
-      </svg>
-      <svg class="track-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path d="m13 10 6-7 2 2-7 7m-1-2c-1.9-1.4-4.6-.2-4.8 1.7-.1.8-.5 1.3-1.5 1.5-2.6.4-3.6 3.5-1.6 5.5 2 2 5 1.1 5.6-1.5.2-1.1.7-1.5 1.5-1.6 2-.3 3-2.1 1.8-3.6"/>
-        <circle cx="10.4" cy="13.6" r="1.5"/>
-      </svg>
-    </template>
   </section>
 </main>
 <!-- Sample credits: N. Brosowsky, tonejs-instruments
@@ -507,17 +490,19 @@ const phaseNote = $('phase-note')
 const measure = $('measure')
 const tempo = $('tempo')
 const score = $('score')
-const icons = $('score-icons').content.children
 const tracks = range(4).map(id => {
   const row = document.createElement('div')
   row.className = 'track'
   row.dataset.lane = id
-  const strip = document.createElement('div')
-  strip.className = 'track-steps'
-  row.append(icons[id].cloneNode(true), strip)
-  return { row, strip, cells: [], sequence: [], cursor: null, round: -1, length: 0, bpm: 0 }
+  const cells = range(maxMeter * beatsToSteps).map(() => {
+    const cell = document.createElement('span')
+    cell.className = 'step'
+    return cell
+  })
+  row.append(...cells)
+  score.append(row)
+  return { row, cells, cursor: null }
 })
-score.append(...[2, 0, 1, 3].map(id => tracks[id].row))
 
 function showPhase(round) {
   if (shownPhase === round) return
@@ -535,58 +520,9 @@ function clearCursor(track) {
   track.cursor = null
 }
 
-function showMeter(track, length, bpm) {
-  if (track.length === length && track.bpm === bpm) return false
-  track.length = length
-  track.bpm = bpm
-  return true
-}
-
-function paintStep(cell, step) {
-  cell.toggleAttribute('data-played', Boolean(step))
-  cell.toggleAttribute('data-note', Boolean(step?.note))
-  cell.toggleAttribute('data-light', Boolean(step?.light))
-  cell.toggleAttribute('data-beat', Boolean(step?.beat))
-  cell.toggleAttribute('data-measure', Boolean(step?.measure))
-}
-
-function clearTrack(track, round) {
-  clearCursor(track)
-  track.round = round
-  track.sequence = []
-  track.cells.forEach(cell => paintStep(cell, null))
-}
-
-function resizeTrack(track, count) {
-  const { sequence } = track
-  const hadCursor = Boolean(track.cursor)
-  clearCursor(track)
-  track.cells = range(count).map(() => {
-    const cell = document.createElement('span')
-    cell.className = 'step'
-    return cell
-  })
-  track.strip.replaceChildren(...track.cells)
-  for (let i = Math.max(0, sequence.length - count); i < sequence.length; i++) {
-    paintStep(track.cells[i % count], sequence[i])
-  }
-  if (hadCursor && sequence.length) {
-    track.cursor = track.cells[(sequence.length - 1) % count]
-    track.cursor.setAttribute('data-current', '')
-  }
-}
-
-function fitRhythmGrid() {
-  // The shared speed control affects every row equally. Compare their local tempi.
-  const durations = tracks.map(track => 15 * track.length / track.bpm)
-  const longest = Math.max(openingBarSeconds, ...durations)
-  tracks.forEach(track => {
-    const stepSeconds = 15 / track.bpm
-    const count = Math.max(2, Math.round(longest / stepSeconds))
-    track.strip.style.setProperty('--prefix-cells', count - 1)
-    track.strip.style.setProperty('--step-share', stepSeconds / longest)
-    if (track.cells.length !== count) resizeTrack(track, count)
-  })
+function showMeter(track, length) {
+  track.row.style.setProperty('--steps', length)
+  track.cells.forEach((cell, i) => { cell.hidden = i >= length })
 }
 
 function showEvent(event) {
@@ -601,22 +537,16 @@ function showEvent(event) {
 
   showPhase(event.round)
   if (event.step === 0) {
-    if (track.round !== event.round) clearTrack(track, event.round)
-    if (showMeter(track, event.plan.steps.length, event.plan.bpm)) fitRhythmGrid()
+    showMeter(track, event.plan.steps.length)
+    track.cells.forEach(cell => { cell.removeAttribute('data-note'); cell.removeAttribute('data-light') })
     if (event.id === 3) {
       measure.textContent = `${event.bar + 1}/${barsPerRound}마디 · ${event.plan.meter}/4 · ${event.plan.chord.label}`
       tempo.textContent = `${Math.round(event.plan.bpm * speed)} BPM`
     }
   }
-  const step = {
-    note: event.notes.length > 0,
-    light: event.notes[0] === 'H',
-    beat: event.step % beatsToSteps === 0,
-    measure: event.step === 0,
-  }
-  track.cursor = track.cells[track.sequence.length % track.cells.length]
-  track.sequence.push(step)
-  paintStep(track.cursor, step)
+  track.cursor = track.cells[event.step]
+  track.cursor.toggleAttribute('data-note', event.notes.length > 0)
+  track.cursor.toggleAttribute('data-light', event.notes[0] === 'H')
   track.cursor.setAttribute('data-current', '')
   if (event.notes.length && event.notes[0] !== 'H') last[event.id] = event.at
 }
@@ -626,7 +556,6 @@ const takeStorageKey = 'the-rattles:last-take'
 let lastTake = readLastTake()
 let ensemble, shownPhase = -1, queue = [], running = false, finished = false, started = false
 let serial = 0, last = [-10, -10, -10, -10], end = Infinity, speed = 1
-let openingBarSeconds = 0
 
 function readLastTake() {
   try {
@@ -655,16 +584,14 @@ function reset() {
   serial++
   speed = 1
   ensemble = new Ensemble(createPlayers(lastTake))
-  openingBarSeconds = Math.max(...ensemble.players.map(player => 60 * player.meter / player.bpm))
   shownPhase = -1
   showPhase(0)
   measure.textContent = tempo.textContent = ''
   tracks.forEach((track, i) => {
-    clearTrack(track, -1)
-    const player = ensemble.players[i]
-    showMeter(track, player.meter * beatsToSteps, player.bpm)
+    clearCursor(track)
+    showMeter(track, ensemble.players[i].meter * beatsToSteps)
+    track.cells.forEach(cell => { cell.removeAttribute('data-note'); cell.removeAttribute('data-light') })
   })
-  fitRhythmGrid()
   draw(0)
 }
 
