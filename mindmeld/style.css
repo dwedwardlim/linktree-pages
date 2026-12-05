@@ -57,6 +57,7 @@ a { color: inherit; }
 .agent-label i, .agent-dot { border-radius: 50%; width: 6px; height: 6px; background: currentColor; display: inline-block; margin-right: 4px; }
 .word { max-width: 100%; font-size: clamp(25px,5vw,60px); min-height: 1.23em; line-height: 1.23; font-weight: 760; letter-spacing: -.06em; color: #f8f4ff; text-shadow: 0 0 24px color-mix(in srgb, var(--agent-color) 60%, transparent), 0 2px 20px #0c0b14; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .word.reveal { animation: reveal .3s ease-out; }
+.word.word-long { display: block; font-size: clamp(17px, 3.4vw, 40px); letter-spacing: -.035em; overflow: visible; }
 .word:is([lang="ar"], [lang="hi"], [lang="ja"], [lang="ko"], [lang="zh"]) { letter-spacing: normal; }
 @keyframes reveal { from { opacity: .1; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 .language { font: 10px var(--mono); color: var(--agent-color); background: #11101ed9; border: 1px solid color-mix(in srgb, var(--agent-color) 27%, #151424); border-radius: 5px; padding: 4px 7px; margin-top: 6px; min-height: 22px; }
@@ -72,6 +73,7 @@ a { color: inherit; }
 #play-icon { width: 14px; text-align: center; font: 12px var(--mono); }
 .icon-button { display: grid; place-items: center; border: 1px solid #3c354d; border-radius: 8px; background: #1a1829; color: #ddd1ed; width: 42px; height: 42px; font: 23px var(--sans); }
 .speed { display: flex; align-items: center; justify-self: end; gap: 8px; color: #b4acc4; font-size: 12px; }
+.speed label { white-space: nowrap; }
 .speed select { border: 1px solid #3a334b; border-radius: 7px; background: #1a1829; color: #e8def9; font: 13px var(--mono); padding: 7px 6px; }
 .feedback { color: #ffd1d1; font-size: 14px; margin: 12px 0 0; }
 .history { margin-top: 28px; }
@@ -123,7 +125,7 @@ dialog li, .dialog-note { padding-left: 3px; margin: 8px 0; color: #d4cbe2; font
   .comparison { width: 30px; height: 30px; font-size: 15px; }
   .arena-controls { min-height: 70px; padding: 9px 10px; row-gap: 9px; grid-template-columns: 1fr auto; }
   .buttons { grid-row: 1; grid-column: 1; }
-  .speed { grid-row: 1; grid-column: 2; }
+  .speed { grid-row: 1; grid-column: 2; gap: 5px; }
   .observation { grid-column: span 2; font-size: 11px; }
   .action { height: 37px; font-size: 13px; }
   .icon-button { height: 37px; width: 37px; }
@@ -136,4 +138,7 @@ dialog li, .dialog-note { padding-left: 3px; margin: 8px 0; color: #d4cbe2; font
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
+}
+@media (max-width: 360px) {
+  .word.word-long { font-size: 16px; }
 }

@@ -93,6 +93,55 @@ const terms = [
   ['사진', 'photo', 'foto', '写真', 'صورة', 'photo', 'Foto', 'foto', 'foto', 'фото', '照片', 'तस्वीर', 'ảnh', 'fotoğraf', 'foto', 'time light color art reflection'],
 ];
 
+const technicalTerms = [
+  ['시차', 'parallax', 'paralaje', '視差', 'اختلاف المنظر', 'parallaxe', 'Parallaxe', 'parallasse', 'paralaxe', 'параллакс', '视差', 'लंबन', 'thị sai', 'paralaks', 'paralaks', 'space light distance measurement geometry', '관측 위치가 달라져 물체가 옮겨 보이는 현상'],
+  ['적색편이', 'redshift', 'corrimiento al rojo', '赤方偏移', 'انزياح أحمر', 'décalage vers le rouge', 'Rotverschiebung', 'spostamento verso il rosso', 'desvio para o vermelho', 'красное смещение', '红移', 'लाल विस्थापन', 'dịch chuyển đỏ', 'kırmızıya kayma', 'pergeseran merah', 'space light color wave movement', '빛의 파장이 긴 쪽으로 이동하는 현상'],
+  ['분광학', 'spectroscopy', 'espectroscopia', '分光学', 'مطيافية', 'spectroscopie', 'Spektroskopie', 'spettroscopia', 'espectroscopia', 'спектроскопия', '光谱学', 'वर्णक्रमिकी', 'quang phổ học', 'spektroskopi', 'spektroskopi', 'space light color wave measurement material', '빛의 스펙트럼으로 물질을 연구하는 학문'],
+  ['궤도 공명', 'orbital resonance', 'resonancia orbital', '軌道共鳴', 'رنين مداري', 'résonance orbitale', 'Bahnresonanz', 'risonanza orbitale', 'ressonância orbital', 'орбитальный резонанс', '轨道共振', 'कक्षीय अनुनाद', 'cộng hưởng quỹ đạo', 'yörünge rezonansı', 'resonansi orbit', 'space moon tide movement rhythm wave', '공전 주기가 정수비를 이뤄 중력 효과가 주기적으로 반복되는 현상'],
+  ['중력렌즈', 'gravitational lensing', 'efecto de lente gravitacional', '重力レンズ効果', 'تعديس جاذبي', 'effet de lentille gravitationnelle', 'Gravitationslinseneffekt', 'effetto di lente gravitazionale', 'efeito de lente gravitacional', 'гравитационное линзирование', '引力透镜效应', 'गुरुत्वीय लेंसिंग', 'hiệu ứng thấu kính hấp dẫn', 'kütleçekimsel merceklenme', 'pelensaan gravitasi', 'space light geometry image distance measurement', '질량이 시공간을 휘게 해 빛의 경로가 굽는 현상'],
+  ['자기권', 'magnetosphere', 'magnetosfera', '磁気圏', 'غلاف مغناطيسي', 'magnétosphère', 'Magnetosphäre', 'magnetosfera', 'magnetosfera', 'магнитосфера', '磁层', 'चुंबकमंडल', 'từ quyển', 'manyetosfer', 'magnetosfer', 'space atmosphere field particle structure', '천체의 자기장이 하전 입자에 영향을 주는 영역'],
+  ['섭입', 'subduction', 'subducción', '沈み込み', 'اندساس', 'subduction', 'Subduktion', 'subduzione', 'subducção', 'субдукция', '俯冲', 'प्रविष्टन', 'hút chìm', 'dalma-batma', 'subduksi', 'ground sea material movement layer', '판 하나가 다른 판 아래로 내려가는 과정'],
+  ['층서학', 'stratigraphy', 'estratigrafía', '層序学', 'علم الطبقات', 'stratigraphie', 'Stratigraphie', 'stratigrafia', 'estratigrafia', 'стратиграфия', '地层学', 'स्तरक्रमविज्ञान', 'địa tầng học', 'stratigrafi', 'stratigrafi', 'ground layer time material measurement', '지층의 배열과 형성 순서를 연구하는 학문'],
+  ['수심 측량', 'bathymetry', 'batimetría', '水深測量', 'قياس الأعماق', 'bathymétrie', 'Bathymetrie', 'batimetria', 'batimetria', 'батиметрия', '水深测量', 'गहराई मापन', 'đo sâu', 'batimetrik ölçüm', 'batimetri', 'water sea ground measurement distance map', '물의 깊이를 재어 수중 지형을 파악하는 일'],
+  ['용승', 'upwelling', 'afloramiento', '湧昇', 'صعود مياه الأعماق', 'remontée d’eau profonde', 'Auftrieb von Tiefenwasser', 'risalita delle acque profonde', 'ressurgência', 'апвеллинг', '上升流', 'उत्प्रवाह', 'nước trồi', 'yükselim', 'upwelling', 'water sea movement cold wind layer', '깊은 바닷물이 표층으로 올라오는 현상'],
+  ['알베도', 'albedo', 'albedo', 'アルベド', 'بياض', 'albédo', 'Albedo', 'albedo', 'albedo', 'альбедо', '反照率', 'एल्बीडो', 'suất phản chiếu', 'albedo', 'albedo', 'light reflection color ground sky measurement', '표면이 들어온 빛을 반사하는 비율'],
+  ['퇴적', 'sedimentation', 'sedimentación', '堆積', 'ترسّب', 'sédimentation', 'Sedimentation', 'sedimentazione', 'sedimentação', 'седиментация', '沉积', 'अवसादन', 'lắng đọng', 'sedimantasyon', 'sedimentasi', 'water ground material particle layer time', '운반된 입자나 물질이 바닥에 쌓이는 현상'],
+  ['회절', 'diffraction', 'difracción', '回折', 'حيود', 'diffraction', 'Beugung', 'diffrazione', 'difração', 'дифракция', '衍射', 'विवर्तन', 'nhiễu xạ', 'kırınım', 'difraksi', 'light sound wave geometry movement', '파동이 장애물 가장자리를 돌아 퍼지는 현상'],
+  ['복굴절', 'birefringence', 'birrefringencia', '複屈折', 'انكسار مزدوج', 'biréfringence', 'Doppelbrechung', 'birifrangenza', 'birrefringência', 'двойное лучепреломление', '双折射', 'द्विअपवर्तन', 'lưỡng chiết', 'çift kırılma', 'pembiasan ganda', 'light glass wave material geometry', '빛이 한 물질에서 두 갈래로 굴절하는 현상'],
+  ['간섭계', 'interferometer', 'interferómetro', '干渉計', 'مقياس التداخل', 'interféromètre', 'Interferometer', 'interferometro', 'interferômetro', 'интерферометр', '干涉仪', 'व्यतिकरणमापी', 'giao thoa kế', 'girişimölçer', 'interferometer', 'light wave measurement machine distance', '파동의 간섭을 이용해 미세한 차이를 재는 장치'],
+  ['편광', 'polarization', 'polarización', '偏光', 'استقطاب', 'polarisation', 'Polarisation', 'polarizzazione', 'polarização', 'поляризация', '偏振', 'ध्रुवण', 'sự phân cực', 'polarizasyon', 'polarisasi', 'light wave geometry field reflection', '빛의 전기장이 어느 방향으로 진동하는지 나타내는 성질'],
+  ['엔트로피', 'entropy', 'entropía', 'エントロピー', 'إنتروبيا', 'entropie', 'Entropie', 'entropia', 'entropia', 'энтропия', '熵', 'एंट्रॉपी', 'entropy', 'entropi', 'entropi', 'heat probability measurement information system', '계의 미시적 상태가 얼마나 다양할 수 있는지 나타내는 양'],
+  ['열역학', 'thermodynamics', 'termodinámica', '熱力学', 'ديناميكا حرارية', 'thermodynamique', 'Thermodynamik', 'termodinamica', 'termodinâmica', 'термодинамика', '热力学', 'ऊष्मागतिकी', 'nhiệt động lực học', 'termodinamik', 'termodinamika', 'heat material system energy measurement', '열과 일과 에너지의 관계를 연구하는 학문'],
+  ['상전이', 'phase transition', 'transición de fase', '相転移', 'انتقال طوري', 'transition de phase', 'Phasenübergang', 'transizione di fase', 'transição de fase', 'фазовый переход', '相变', 'प्रावस्था संक्रमण', 'chuyển pha', 'faz geçişi', 'transisi fase', 'heat cold material water energy system', '물질이 한 상에서 다른 상으로 바뀌는 현상'],
+  ['모세관 현상', 'capillary action', 'capilaridad', '毛細管現象', 'خاصية شعرية', 'capillarité', 'Kapillarität', 'capillarità', 'capilaridade', 'капиллярность', '毛细现象', 'केशिकत्व', 'mao dẫn', 'kılcallık', 'kapilaritas', 'water plant material force movement', '좁은 틈이나 관을 따라 액체가 오르거나 내려가는 현상'],
+  ['재귀', 'recursion', 'recursión', '再帰', 'استدعاء ذاتي', 'récursivité', 'Rekursion', 'ricorsione', 'recursão', 'рекурсия', '递归', 'पुनरावर्तन', 'đệ quy', 'özyineleme', 'rekursi', 'computation structure pattern language time', '함수나 정의가 자기 자신을 다시 참조하는 구조'],
+  ['동형사상', 'isomorphism', 'isomorfismo', '同型写像', 'تماثل بنيوي', 'isomorphisme', 'Isomorphismus', 'isomorfismo', 'isomorfismo', 'изоморфизм', '同构', 'समाकृतिकता', 'đẳng cấu', 'izomorfizm', 'isomorfisme', 'math structure geometry map computation', '구조를 보존하면서 서로 되돌릴 수 있는 대응'],
+  ['위상수학', 'topology', 'topología', '位相幾何学', 'طوبولوجيا', 'topologie', 'Topologie', 'topologia', 'topologia', 'топология', '拓扑学', 'संस्थितिविज्ञान', 'tô pô học', 'topoloji', 'topologi', 'geometry math structure map space', '연속적으로 변형해도 유지되는 공간의 성질을 연구하는 학문'],
+  ['고유값', 'eigenvalue', 'valor propio', '固有値', 'قيمة ذاتية', 'valeur propre', 'Eigenwert', 'autovalore', 'autovalor', 'собственное значение', '特征值', 'अभिलाक्षणिक मान', 'giá trị riêng', 'özdeğer', 'nilai eigen', 'math geometry measurement system computation', '고유벡터에 선형 변환을 적용했을 때 곱해지는 값'],
+  ['확률 과정', 'stochastic process', 'proceso estocástico', '確率過程', 'عملية عشوائية', 'processus stochastique', 'stochastischer Prozess', 'processo stocastico', 'processo estocástico', 'случайный процесс', '随机过程', 'प्रसंभाव्य प्रक्रम', 'quá trình ngẫu nhiên', 'stokastik süreç', 'proses stokastik', 'math probability time measurement system', '시간이나 위치에 따라 변하는 확률변수들의 모음'],
+  ['점근선', 'asymptote', 'asíntota', '漸近線', 'خط مقارب', 'asymptote', 'Asymptote', 'asintoto', 'assíntota', 'асимптота', '渐近线', 'अनन्तस्पर्शी', 'tiệm cận', 'asimptot', 'asimtot', 'math geometry distance line movement', '곡선이 멀어질수록 가까워지는 직선'],
+  ['테셀레이션', 'tessellation', 'teselación', '平面充填', 'تبليط', 'pavage', 'Parkettierung', 'tassellazione', 'ladrilhamento', 'замощение', '镶嵌', 'समतल टाइलन', 'lát mặt phẳng', 'döşeme', 'teselasi', 'geometry math pattern art structure', '도형으로 평면을 빈틈이나 겹침 없이 채우는 배열'],
+  ['당김음', 'syncopation', 'síncopa', 'シンコペーション', 'إزاحة النبر الإيقاعي', 'syncope', 'Synkope', 'sincope', 'síncope', 'синкопа', '切分音', 'सिंकोपेशन', 'đảo phách', 'senkop', 'sinkopasi', 'sound music rhythm time movement', '박자에서 약한 자리를 강조해 강세를 옮기는 리듬'],
+  ['다성음악', 'polyphony', 'polifonía', 'ポリフォニー', 'تعدد الأصوات', 'polyphonie', 'Polyphonie', 'polifonia', 'polifonia', 'полифония', '复调', 'बहुस्वरता', 'đa âm', 'polifoni', 'polifoni', 'sound music rhythm layer structure art', '독립적인 선율을 여럿 겹쳐 연주하는 음악'],
+  ['대위법', 'counterpoint', 'contrapunto', '対位法', 'طباق موسيقي', 'contrepoint', 'Kontrapunkt', 'contrappunto', 'contraponto', 'контрапункт', '对位法', 'काउंटरपॉइंट', 'đối âm', 'kontrpuan', 'kontrapung', 'music sound structure pattern layer art', '서로 독립적인 선율을 조화롭게 결합하는 작곡 기법'],
+  ['음색', 'timbre', 'timbre', '音色', 'جرس صوتي', 'timbre', 'Klangfarbe', 'timbro', 'timbre', 'тембр', '音色', 'स्वरगुण', 'âm sắc', 'tını', 'warna bunyi', 'music sound wave color measurement', '높이와 크기가 같아도 소리를 구별하게 하는 성질'],
+  ['음소', 'phoneme', 'fonema', '音素', 'فونيم', 'phonème', 'Phonem', 'fonema', 'fonema', 'фонема', '音位', 'स्वनिम', 'âm vị', 'sesbirim', 'fonem', 'language sound speech pattern structure', '언어에서 단어의 뜻을 구별하는 가장 작은 소리 단위'],
+  ['이음', 'allophone', 'alófono', '異音', 'ألوفون', 'allophone', 'Allophon', 'allofono', 'alofone', 'аллофон', '音位变体', 'उपस्वन', 'biến thể âm vị', 'alofon', 'alofon', 'language sound speech pattern structure', '한 음소가 환경에 따라 달리 실현되는 발음'],
+  ['형태소', 'morpheme', 'morfema', '形態素', 'مورفيم', 'morphème', 'Morphem', 'morfema', 'morfema', 'морфема', '语素', 'रूपिम', 'hình vị', 'biçimbirim', 'morfem', 'language speech structure pattern paper', '뜻이나 문법 기능을 가진 가장 작은 언어 단위'],
+  ['운율', 'prosody', 'prosodia', '韻律', 'تنغيم الكلام', 'prosodie', 'Prosodie', 'prosodia', 'prosódia', 'просодия', '韵律', 'छंदविज्ञान', 'ngữ điệu', 'prozodi', 'prosodi', 'language sound speech rhythm time', '말의 강세와 억양과 리듬을 이루는 성질'],
+  ['명암법', 'chiaroscuro', 'claroscuro', '明暗法', 'جلاء وقتام', 'clair-obscur', 'Helldunkelmalerei', 'chiaroscuro', 'claro-escuro', 'светотень', '明暗对照法', 'प्रकाश-छाया', 'thủ pháp sáng tối', 'ışık-gölge', 'gelap terang', 'art light dark color image', '빛과 어둠의 대비로 대상의 입체감을 드러내는 기법'],
+  ['왜상', 'anamorphosis', 'anamorfosis', 'アナモルフォーシス', 'تشويه منظوري', 'anamorphose', 'Anamorphose', 'anamorfosi', 'anamorfose', 'анаморфоза', '变形透视', 'ऐनामॉर्फोसिस', 'phối cảnh biến dạng', 'anamorfik perspektif', 'anamorfosis', 'art geometry image reflection distance', '정해진 각도나 거울에서만 제대로 보이는 왜곡된 이미지'],
+  ['캔틸레버', 'cantilever', 'voladizo', '片持ち梁', 'كابول', 'porte-à-faux', 'Kragträger', 'trave a sbalzo', 'viga em balanço', 'консольная балка', '悬臂梁', 'कैंटिलीवर', 'dầm công xôn', 'konsol kiriş', 'kantilever', 'structure force geometry material bridge', '한쪽 끝만 고정되어 돌출된 구조 부재'],
+  ['현수선', 'catenary', 'catenaria', '懸垂線', 'منحنى سلسلي', 'chaînette', 'Kettenlinie', 'catenaria', 'catenária', 'цепная линия', '悬链线', 'शृंखला वक्र', 'đường dây xích', 'zincir eğrisi', 'katenaria', 'math geometry structure force line bridge', '양 끝에서 매단 균일한 줄이 중력에 의해 만드는 곡선'],
+  ['지도 투영', 'map projection', 'proyección cartográfica', '地図投影法', 'إسقاط خرائطي', 'projection cartographique', 'Kartenprojektion', 'proiezione cartografica', 'projeção cartográfica', 'картографическая проекция', '地图投影', 'मानचित्र प्रक्षेपण', 'phép chiếu bản đồ', 'harita projeksiyonu', 'proyeksi peta', 'math geometry map ground measurement distance', '곡면인 지구의 위치를 평면 지도 위에 옮기는 방법'],
+  ['원근법', 'perspective', 'perspectiva', '遠近法', 'منظور', 'perspective', 'Perspektive', 'prospettiva', 'perspectiva', 'перспектива', '透视法', 'परिप्रेक्ष्य', 'luật phối cảnh', 'perspektif', 'perspektif', 'geometry distance art image line', '거리와 깊이를 평면에 표현하는 방법'],
+  ['나이테 연대학', 'dendrochronology', 'dendrocronología', '年輪年代学', 'تأريخ حلقات الأشجار', 'dendrochronologie', 'Dendrochronologie', 'dendrocronologia', 'dendrocronologia', 'дендрохронология', '树轮年代学', 'वृक्षवलय कालक्रम', 'niên đại học vòng cây', 'dendrokronoloji', 'dendrokronologi', 'plant wood time measurement pattern layer', '나이테 무늬를 비교해 시기와 연도를 알아내는 학문'],
+  ['공명', 'resonance', 'resonancia', '共鳴', 'رنين', 'résonance', 'Resonanz', 'risonanza', 'ressonância', 'резонанс', '共振', 'अनुनाद', 'cộng hưởng', 'rezonans', 'resonansi', 'wave sound music energy movement rhythm', '외부 진동이 고유 진동수에 가까울 때 진폭이 커지는 현상'],
+  ['굴절', 'refraction', 'refracción', '屈折', 'انكسار', 'réfraction', 'Brechung', 'rifrazione', 'refração', 'преломление', '折射', 'अपवर्तन', 'khúc xạ', 'kırılma', 'pembiasan', 'light wave glass material geometry movement', '파동이 다른 매질로 들어가며 진행 방향이 바뀌는 현상'],
+  ['암호학', 'cryptography', 'criptografía', '暗号学', 'علم التعمية', 'cryptographie', 'Kryptografie', 'crittografia', 'criptografia', 'криптография', '密码学', 'कूटलेखन', 'mật mã học', 'kriptografi', 'kriptografi', 'math information computation language structure', '정보를 보호하기 위한 암호와 그 원리를 연구하는 학문'],
+  ['식현상', 'eclipse', 'eclipse', '食', 'كسوف', 'éclipse', 'Finsternis', 'eclissi', 'eclipse', 'затмение', '食', 'ग्रहण', 'thiên thực', 'tutulma', 'gerhana', 'space moon sky light dark movement', '한 천체가 다른 천체의 빛을 가리는 현상'],
+];
+
 export const demoLanguages = ['ko', 'en', 'es', 'ja', 'ar', 'fr', 'de', 'it', 'pt', 'ru', 'zh', 'hi', 'vi', 'tr', 'id'];
 const specificMeanings = {
   눈: '눈 (하늘에서 내리는 얼음 결정)',
@@ -108,44 +157,45 @@ const specificMeanings = {
   사과: '사과 (과일)',
   차: '차 (마시는 음료)',
 };
-const demoWords = terms.map(([korean, ...row]) => demoLanguages.map((language, index) => {
-  if (language === 'ko') return { word: korean, language };
-  return { word: row[index - 1], language, meaningKo: specificMeanings[korean] ?? korean };
-}));
-const features = terms.map(row => new Set(row.at(-1).split(' ')));
+const conceptRows = [...terms, ...technicalTerms];
+const demoWords = conceptRows.map(row => {
+  const [korean] = row;
+  const meaningKo = row[demoLanguages.length + 1] ?? specificMeanings[korean] ?? korean;
+  return demoLanguages.map((language, index) => ({
+    word: row[index], language, ...(language === 'ko' ? {} : { meaningKo }),
+  }));
+});
+const features = conceptRows.map(row => new Set(row[demoLanguages.length].split(' ')));
 const overlap = (first, second) => [...first].filter(tag => second.has(tag)).length;
 const random = length => Math.floor(Math.random() * length);
 const key = item => JSON.stringify([item.language, item.word]);
 const index = new Map(demoWords.flatMap((entries, concept) => entries.map(entry => [key(entry), concept])));
 
-export const demoOpening = [demoWords[0][0], demoWords[11][1]];
-
 export function pickDemo(history, side) {
   const last = history.at(-1);
   if (!last) {
-    const concept = random(demoWords.length);
+    const concept = terms.length + random(technicalTerms.length);
     return demoWords[concept][random(demoLanguages.length)];
   }
 
   const concepts = last.map(word => index.get(key(word)));
   const [first, second] = concepts.map(concept => features[concept]);
   const recent = new Set(history.slice(-3).flat().map(key));
-  const noise = Math.max(0.35, 1.9 / history.length);
+  const noise = Math.max(.12, 1.7 - (history.length - 1) * .27);
   const ranked = features.map((feature, concept) => {
     const a = overlap(first, feature);
     const b = overlap(second, feature);
     const score = Math.min(a, b) * 1.8 + (a + b) * 0.45;
-    return { concept, score: score / Math.sqrt(feature.size) + Math.random() * noise };
+    const technicalBonus = concept >= terms.length ? .28 : 0;
+    return { concept, score: score / Math.sqrt(feature.size) + technicalBonus + Math.random() * noise };
   }).filter(({ concept }) => !concepts.includes(concept))
     .sort((a, b) => b.score - a.score);
 
-  const suggestions = [last[0].language, last[1].language, 'ko', 'en'];
-  const preferred = history.length > 1 ? suggestions[0] : suggestions[side];
-  const firstBridge = history.length === 1;
-  const explore = Math.random() < (firstBridge ? .55 : .12);
+  const preferred = last[history.length > 1 ? history.length % 2 : side].language;
+  const explore = Math.random() < (history.length <= 2 ? .60 : .12);
   const otherLanguages = demoLanguages.filter(language => !last.some(entry => entry.language === language));
   const chosen = explore ? otherLanguages[random(otherLanguages.length)] : preferred;
-  const alternatives = [...new Set([chosen, preferred, ...suggestions, ...demoLanguages])];
+  const alternatives = [...new Set([chosen, preferred, ...demoLanguages])];
   for (const { concept } of ranked) {
     for (const language of alternatives) {
       const candidate = demoWords[concept][demoLanguages.indexOf(language)];

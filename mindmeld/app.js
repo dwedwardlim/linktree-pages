@@ -1,4 +1,4 @@
-import { demoLanguages, demoOpening, isMatch, normalizeWord, pickDemo } from './game.js?v=7b754b74bc';
+import { demoLanguages, isMatch, normalizeWord, pickDemo } from './game.js?v=db087becdd';
 import { mountOrbits } from './orbits.js';
 
 const byId = id => document.getElementById(id);
@@ -43,6 +43,7 @@ function renderPair(pair, matched, animate = false) {
     word.textContent = entry?.word ?? '—';
     word.lang = entry?.language ?? '';
     word.title = entry?.word ?? '';
+    word.classList.toggle('word-long', (entry?.word.length ?? 0) > 17);
     language.textContent = entry?.language.toUpperCase() ?? '—';
     meaning.textContent = entry?.meaningKo ?? '';
     if (entry) {
@@ -99,23 +100,19 @@ function addRound(pair, animate) {
   }
 }
 
-function reset(opening) {
+function reset() {
   halt();
   history = [];
   log.replaceChildren();
   feedback.hidden = true;
   byId('observation').textContent = '같은 언어 · 같은 단어에서 종료';
   setState('ready');
-  if (opening) {
-    addRound(opening, false);
-    return;
-  }
   renderPair(null, false);
   updateCount();
   const cell = log.insertRow().insertCell();
   cell.colSpan = 4;
   cell.className = 'empty';
-  cell.textContent = '게임을 시작하면 두 AI의 첫 단어가 여기에 표시됩니다.';
+  cell.textContent = '두 AI의 단어가 공개되면 여기에 기록됩니다.';
 }
 
 function halt() {
@@ -126,7 +123,7 @@ function halt() {
 
 function schedule() {
   clearTimeout(timer);
-  timer = setTimeout(nextRound, 1450 / Number(speed.value));
+  timer = setTimeout(nextRound, 2200 / Number(speed.value));
 }
 
 async function nextRound() {
@@ -173,7 +170,10 @@ function play() {
 }
 
 byId('play').addEventListener('click', play);
-byId('reset').addEventListener('click', () => reset());
+byId('reset').addEventListener('click', () => {
+  reset();
+  play();
+});
 speed.addEventListener('change', () => {
   if (state === 'running' && !request) schedule();
 });
@@ -192,7 +192,8 @@ mountOrbits(byId('orbits'), () => state);
 setState('loading');
 const supported = new Intl.ListFormat('ko').format(demoLanguages.map(code => languageNames.of(code)));
 byId('engine-note').textContent = '다국어 데모에서는 ' + demoLanguages.length +
-  '개 언어의 표본 어휘를 사용합니다. ' + supported + ' 단어가 나올 수 있습니다.';
+  '개 언어의 표본 어휘를 사용합니다. 두 AI는 무작위로 고른 전문 용어로 시작합니다. ' +
+  supported + ' 단어가 나올 수 있습니다.';
 if (document.documentElement.dataset.engine !== 'demo') {
   try {
     const response = await fetch('./api/config', { signal: AbortSignal.timeout(4000) });
@@ -209,4 +210,5 @@ if (document.documentElement.dataset.engine !== 'demo') {
     byId('engine-note').textContent += ' 서버 연결을 확인하지 못해 데모로 실행 중입니다.';
   }
 }
-reset(mode === 'demo' ? demoOpening : undefined);
+reset();
+if (mode === 'demo') play();
