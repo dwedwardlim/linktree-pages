@@ -25,7 +25,7 @@
 
     <section class="arena" aria-label="게임 관전">
       <div class="arena-bar">
-        <span class="status"><i></i><span id="status" role="status">시작 대기 중</span></span>
+        <span class="status"><i></i><span id="status" role="status">불러오는 중</span></span>
         <span id="round" class="round-label">ROUND <b>01</b></span>
         <button class="mode" id="mode" type="button" aria-label="다국어 데모 안내"><span aria-hidden="true">◎</span> <span id="mode-label">다국어 데모</span></button>
       </div>
@@ -48,8 +48,8 @@
       <div class="arena-controls">
         <div class="observation" id="observation">같은 언어 · 같은 단어에서 종료</div>
         <div class="buttons">
-          <button class="action" id="play" type="button"><span id="play-icon" aria-hidden="true">▶</span><span id="play-label">게임 시작</span></button>
-          <button class="icon-button" id="reset" type="button" aria-label="새 게임" title="새 게임">↻</button>
+          <button class="action" id="play" type="button" disabled><span id="play-icon" aria-hidden="true">▶</span><span id="play-label">게임 시작</span></button>
+          <button class="icon-button" id="reset" type="button" aria-label="새 게임" title="새 게임" disabled>↻</button>
         </div>
         <div class="speed">
           <label for="speed">속도</label>
