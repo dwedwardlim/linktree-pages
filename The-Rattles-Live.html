@@ -2,29 +2,30 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>The Rattles</title>
 <style>
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#fff;color:#22201d;font:14px/1.4 system-ui,sans-serif}
+  body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#fff;color:#222;font:14px/1.4 system-ui,sans-serif}
   main{width:min(100%,1100px,max(640px,calc(177.68svh - 320px)))}
   .stage{position:relative}
   canvas{display:block;width:100%;height:auto}
   #go{position:absolute;left:44.1%;top:46%;width:16.3%;height:29.3%;display:grid;place-items:center;border:0;padding:0;border-radius:50%;background:transparent;cursor:pointer;touch-action:manipulation}
-  #go:focus-visible{outline:3px solid #8b3b26}
+  #go:focus-visible{outline:3px solid #252525}
   #go:active{background:#0001}
   #go[data-error]{outline:3px solid #b23}
-  .session{--score-ink:#8b3b26;--icon-width:clamp(18px,4.6vw,25px);--step-gap:clamp(2px,.6vw,5px);margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #e3dfda}
+  .session{--score-ink:#252525;--icon-width:clamp(18px,4.6vw,25px);--step-gap:clamp(2px,.6vw,5px);margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #dedede}
   #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px calc(var(--icon-width) + var(--step-gap));padding:0}
-  #phases li{position:relative;height:5px;border-radius:3px;background:#f0ede9}
-  #phases [data-passed]{background:#e4cfc4}
+  #phases li{position:relative;height:5px;border-radius:3px;background:#eeeeee}
+  #phases [data-passed]{background:#bfbfbf}
   #phases [aria-current]{background:var(--score-ink)}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #score{display:grid;gap:3px}
-  .track{display:grid;grid-template-columns:var(--icon-width) repeat(var(--score-columns,28),minmax(0,1fr));gap:var(--step-gap);align-items:center;color:var(--score-ink)}
+  .track{display:grid;grid-template-columns:var(--icon-width) minmax(0,1fr);gap:var(--step-gap);align-items:center;color:var(--score-ink)}
   .track-icon{display:block;width:min(100%,19px);height:17px;justify-self:center;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+  .track-steps{display:grid;grid-template-columns:repeat(var(--row-steps,16),minmax(0,1fr));gap:var(--step-gap);width:calc((100% + var(--step-gap))*var(--bar-share,1) - var(--step-gap))}
   .track[data-muted]{opacity:.45}
-  .step{height:7px;border-radius:2px;background:#efebe5}
-  .step:nth-child(4n + 2){box-shadow:-1px 0 #ae9f91}
+  .step{height:7px;border-radius:2px;background:#e8e8e8}
+  .step:nth-child(4n + 1){box-shadow:-1px 0 #a3a3a3}
   .step[data-note]{background:currentColor;opacity:.56}
   .step[data-light]{opacity:.27}
-  .step[data-current]:not([data-note]){background:#e5dfd7}
+  .step[data-current]:not([data-note]){background:#cdcdcd}
   .step[data-note][data-current]{opacity:1;outline:2px solid currentColor;outline-offset:1px}
 </style>
 <main>
@@ -506,19 +507,21 @@ const tempo = $('tempo')
 const score = $('score')
 const icons = $('score-icons').content.children
 const stepCount = maxMeter * beatsToSteps
-score.style.setProperty('--score-columns', stepCount)
 const tracks = range(4).map(id => {
   const row = document.createElement('div')
   row.className = 'track'
   row.dataset.lane = id
+  const strip = document.createElement('div')
+  strip.className = 'track-steps'
   const cells = range(stepCount).map(() => {
     const cell = document.createElement('span')
     cell.className = 'step'
     return cell
   })
-  row.append(icons[id].cloneNode(true), ...cells)
+  strip.append(...cells)
+  row.append(icons[id].cloneNode(true), strip)
   score.append(row)
-  return { row, cells, cursor: null }
+  return { row, strip, cells, cursor: null, length: 0, bpm: 0 }
 })
 
 function showPhase(round) {
@@ -537,8 +540,19 @@ function clearCursor(track) {
   track.cursor = null
 }
 
-function showMeter(track, length) {
+function showMeter(track, length, bpm) {
+  if (track.length === length && track.bpm === bpm) return false
+  track.length = length
+  track.bpm = bpm
+  track.strip.style.setProperty('--row-steps', length)
   track.cells.forEach((cell, i) => { cell.hidden = i >= length })
+  return true
+}
+
+function fitRhythmGrid() {
+  const durations = tracks.map(track => 15 * track.length / (track.bpm * speed))
+  const longest = Math.max(openingBarSeconds, ...durations)
+  tracks.forEach((track, i) => track.strip.style.setProperty('--bar-share', durations[i] / longest))
 }
 
 function showEvent(event) {
@@ -553,7 +567,7 @@ function showEvent(event) {
 
   showPhase(event.round)
   if (event.step === 0) {
-    showMeter(track, event.plan.steps.length)
+    if (showMeter(track, event.plan.steps.length, event.plan.bpm)) fitRhythmGrid()
     track.cells.forEach(cell => { cell.removeAttribute('data-note'); cell.removeAttribute('data-light') })
     if (event.id === 3) {
       measure.textContent = `${event.bar + 1}/${barsPerRound}마디 · ${event.plan.meter}/4 · ${event.plan.chord.label}`
@@ -572,6 +586,7 @@ const takeStorageKey = 'the-rattles:last-take'
 let lastTake = readLastTake()
 let ensemble, shownPhase = -1, queue = [], running = false, finished = false, started = false
 let serial = 0, last = [-10, -10, -10, -10], end = Infinity, speed = 1
+let openingBarSeconds = 0
 
 function readLastTake() {
   try {
@@ -600,14 +615,17 @@ function reset() {
   serial++
   speed = 1
   ensemble = new Ensemble(createPlayers(lastTake))
+  openingBarSeconds = Math.max(...ensemble.players.map(player => 60 * player.meter / player.bpm))
   shownPhase = -1
   showPhase(0)
   measure.textContent = tempo.textContent = ''
   tracks.forEach((track, i) => {
     clearCursor(track)
-    showMeter(track, ensemble.players[i].meter * beatsToSteps)
+    const player = ensemble.players[i]
+    showMeter(track, player.meter * beatsToSteps, player.bpm)
     track.cells.forEach(cell => { cell.removeAttribute('data-note'); cell.removeAttribute('data-light') })
   })
+  fitRhythmGrid()
   draw(0)
 }
 
@@ -699,6 +717,7 @@ document.addEventListener('keydown', event => {
   if (event.code === 'ArrowRight' || event.code === 'ArrowLeft') {
     event.preventDefault()
     speed = Math.max(.75, Math.min(1.35, speed + (event.code === 'ArrowRight' ? .12 : -.12)))
+    fitRhythmGrid()
     if (started) tempo.textContent = `${Math.round(ensemble.players[3].bpm * speed)} BPM`
   }
   if (/^[1-4]$/.test(event.key)) {
