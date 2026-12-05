@@ -10,25 +10,22 @@
   #go:focus-visible{outline:3px solid #8b3b26}
   #go:active{background:#0001}
   #go[data-error]{outline:3px solid #b23}
-  .session{margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #e3dfda}
-  #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px;padding:0}
+  .session{--score-ink:#8b3b26;--icon-width:clamp(18px,4.6vw,25px);--step-gap:clamp(2px,.6vw,5px);margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #e3dfda}
+  #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px calc(var(--icon-width) + var(--step-gap));padding:0}
   #phases li{position:relative;height:5px;border-radius:3px;background:#f0ede9}
   #phases [data-passed]{background:#e4cfc4}
-  #phases [aria-current]{background:#8b3b26}
+  #phases [aria-current]{background:var(--score-ink)}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #score{display:grid;gap:3px}
-  .track{display:grid;grid-template-columns:repeat(var(--steps,16),minmax(0,1fr));gap:clamp(2px,.6vw,5px);--voice:#443f38}
-  .track[data-lane="0"]{--voice:#24675b}
-  .track[data-lane="1"]{--voice:#76531d}
-  .track[data-lane="2"]{--voice:#8b3b26}
-  .track[data-lane="3"]{--voice:#534684}
+  .track{display:grid;grid-template-columns:var(--icon-width) repeat(var(--score-columns,28),minmax(0,1fr));gap:var(--step-gap);align-items:center;color:var(--score-ink)}
+  .track-icon{display:block;width:min(100%,19px);height:17px;justify-self:center;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
   .track[data-muted]{opacity:.45}
   .step{height:7px;border-radius:2px;background:#efebe5}
-  .step:nth-child(4n + 1){box-shadow:-1px 0 #ae9f91}
-  .step[data-note]{background:var(--voice);opacity:.56}
+  .step:nth-child(4n + 2){box-shadow:-1px 0 #ae9f91}
+  .step[data-note]{background:currentColor;opacity:.56}
   .step[data-light]{opacity:.27}
   .step[data-current]:not([data-note]){background:#e5dfd7}
-  .step[data-note][data-current]{opacity:1;outline:2px solid var(--voice);outline-offset:1px}
+  .step[data-note][data-current]{opacity:1;outline:2px solid currentColor;outline-offset:1px}
 </style>
 <main>
   <div class="stage">
@@ -47,6 +44,23 @@
       <div><span id="measure"></span><span id="tempo"></span></div>
     </div>
     <div id="score" aria-hidden="true"></div>
+    <template id="score-icons">
+      <svg class="track-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="m12 11 7-8 2 1-7 10m-2-3c-2-2.2-4.5-1.5-4.4.5.1 1.2-.5 1.5-1.9 2-2.3.7-2.9 3-1.5 5 1.6 2.2 5 2.5 7.2.3 1.6-1.6 1.3-3.8 2.6-4.8m-7 2 2 1.7"/>
+      </svg>
+      <svg class="track-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <rect x="3" y="5" width="18" height="14" rx="2"/>
+        <path d="M7.5 5v6m4.5-6v6m4.5-6v6M7.5 14v5m4.5-5v5m4.5-5v5"/>
+      </svg>
+      <svg class="track-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <ellipse cx="12" cy="10.5" rx="8" ry="3"/>
+        <path d="M4 10.5v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6M8 13.1v5.7m8-5.7v5.7M5 3l7 6m7-6-7 6"/>
+      </svg>
+      <svg class="track-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="m13 10 6-7 2 2-7 7m-1-2c-1.9-1.4-4.6-.2-4.8 1.7-.1.8-.5 1.3-1.5 1.5-2.6.4-3.6 3.5-1.6 5.5 2 2 5 1.1 5.6-1.5.2-1.1.7-1.5 1.5-1.6 2-.3 3-2.1 1.8-3.6"/>
+        <circle cx="10.4" cy="13.6" r="1.5"/>
+      </svg>
+    </template>
   </section>
 </main>
 <!-- Sample credits: N. Brosowsky, tonejs-instruments
@@ -490,16 +504,19 @@ const phaseNote = $('phase-note')
 const measure = $('measure')
 const tempo = $('tempo')
 const score = $('score')
+const icons = $('score-icons').content.children
+const stepCount = maxMeter * beatsToSteps
+score.style.setProperty('--score-columns', stepCount)
 const tracks = range(4).map(id => {
   const row = document.createElement('div')
   row.className = 'track'
   row.dataset.lane = id
-  const cells = range(maxMeter * beatsToSteps).map(() => {
+  const cells = range(stepCount).map(() => {
     const cell = document.createElement('span')
     cell.className = 'step'
     return cell
   })
-  row.append(...cells)
+  row.append(icons[id].cloneNode(true), ...cells)
   score.append(row)
   return { row, cells, cursor: null }
 })
@@ -521,7 +538,6 @@ function clearCursor(track) {
 }
 
 function showMeter(track, length) {
-  track.row.style.setProperty('--steps', length)
   track.cells.forEach((cell, i) => { cell.hidden = i >= length })
 }
 
