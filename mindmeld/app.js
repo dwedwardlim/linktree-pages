@@ -1,4 +1,4 @@
-import { demoLanguages, isMatch, normalizeWord, pickDemo } from './game.js?v=468da5e5fd';
+import { demoConceptCount, demoLanguages, isMatch, normalizeWord, pickDemo } from './game.js?v=e21763fac2';
 import { mountOrbits } from './orbits.js';
 
 const byId = id => document.getElementById(id);
@@ -203,7 +203,7 @@ mountOrbits(byId('orbits'), () => state);
 setState('loading');
 const supported = new Intl.ListFormat('ko').format(demoLanguages.map(code => languageNames.of(code)));
 byId('engine-note').textContent = '다국어 데모에서는 ' + demoLanguages.length +
-  '개 언어의 표본 어휘를 사용합니다. 두 AI는 일상어와 전문 용어를 섞은 목록에서 무작위로 첫 단어를 고릅니다. ' +
+  '개 언어에서 ' + demoConceptCount + '개 개념의 표본 어휘를 사용합니다. 두 AI는 전체 목록에서 무작위로 첫 단어를 고릅니다. ' +
   supported + ' 단어가 나올 수 있습니다.';
 if (document.documentElement.dataset.engine !== 'demo') {
   try {

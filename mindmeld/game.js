@@ -1,3 +1,5 @@
+import { additionalTerms } from './vocabulary.js?v=aa7f0ae6f4';
+
 const blockedCharacters = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u;
 
 function koreanText(value, maxLength) {
@@ -152,25 +154,29 @@ const technicalTerms = [
 ];
 
 export const demoLanguages = ['ko', 'en', 'es', 'ja', 'ar', 'fr', 'de', 'it', 'pt', 'ru', 'zh', 'hi', 'vi', 'tr', 'id'];
-const conceptRows = [...terms, ...technicalTerms];
+const conceptRows = [...terms, ...technicalTerms, ...additionalTerms];
+export const demoConceptCount = conceptRows.length;
 const demoWords = conceptRows.map(row => {
   const [wordKo] = row;
   const meaningKo = row.at(-1);
-  return demoLanguages.map((language, index) => ({
+  return demoLanguages.map((language, index) => row[index] && ({
     word: row[index], language, ...(language === 'ko' ? {} : { wordKo, meaningKo }),
   }));
 });
+const wordsByLanguage = demoLanguages.map((_, position) => demoWords.map(row => row[position]).filter(Boolean));
 const features = conceptRows.map(row => new Set(row[demoLanguages.length].split(' ')));
 const overlap = (first, second) => [...first].filter(tag => second.has(tag)).length;
 const random = length => Math.floor(Math.random() * length);
 const key = item => JSON.stringify([item.language, item.word]);
-const index = new Map(demoWords.flatMap((entries, concept) => entries.map(entry => [key(entry), concept])));
+const index = new Map(demoWords.flatMap((entries, concept) =>
+  entries.filter(Boolean).map(entry => [key(entry), concept])
+));
 
 export function pickDemo(history, side) {
   const last = history.at(-1);
   if (!last) {
-    const concept = random(demoWords.length);
-    return demoWords[concept][random(demoLanguages.length)];
+    const available = wordsByLanguage[random(demoLanguages.length)];
+    return available[random(available.length)];
   }
 
   const concepts = last.map(word => index.get(key(word)));
@@ -181,7 +187,7 @@ export function pickDemo(history, side) {
     const a = overlap(first, feature);
     const b = overlap(second, feature);
     const score = Math.min(a, b) * 1.8 + (a + b) * 0.45;
-    const technicalBonus = concept >= terms.length ? .28 : 0;
+    const technicalBonus = concept >= terms.length && concept < terms.length + technicalTerms.length ? .28 : 0;
     return { concept, score: score / Math.sqrt(feature.size) + technicalBonus + Math.random() * noise };
   }).filter(({ concept }) => !concepts.includes(concept))
     .sort((a, b) => b.score - a.score);
@@ -194,7 +200,7 @@ export function pickDemo(history, side) {
   for (const { concept } of ranked) {
     for (const language of alternatives) {
       const candidate = demoWords[concept][demoLanguages.indexOf(language)];
-      if (!recent.has(key(candidate))) return candidate;
+      if (candidate && !recent.has(key(candidate))) return candidate;
     }
   }
 }
