@@ -1,4 +1,4 @@
-import { demoLanguages, isMatch, normalizeWord, pickDemo } from './game.js?v=db087becdd';
+import { demoLanguages, isMatch, normalizeWord, pickDemo } from './game.js?v=468da5e5fd';
 import { mountOrbits } from './orbits.js';
 
 const byId = id => document.getElementById(id);
@@ -36,6 +36,17 @@ function setState(next) {
   byId('reset').disabled = next === 'loading';
 }
 
+function renderMeaning(target, entry) {
+  target.replaceChildren();
+  if (!entry?.meaningKo) return;
+  if (entry.wordKo) {
+    const term = document.createElement('strong');
+    term.textContent = entry.wordKo + ':';
+    target.append(term, ' ');
+  }
+  target.append(entry.meaningKo);
+}
+
 function renderPair(pair, matched, animate = false) {
   labels.forEach(({ word, language, meaning }, i) => {
     const entry = pair?.[i];
@@ -45,7 +56,7 @@ function renderPair(pair, matched, animate = false) {
     word.title = entry?.word ?? '';
     word.classList.toggle('word-long', (entry?.word.length ?? 0) > 17);
     language.textContent = entry?.language.toUpperCase() ?? '—';
-    meaning.textContent = entry?.meaningKo ?? '';
+    renderMeaning(meaning, entry);
     if (entry) {
       const name = document.createElement('span');
       name.textContent = languageNames.of(entry.language);
@@ -86,7 +97,7 @@ function addRound(pair, animate) {
     if (entry.meaningKo) {
       const gloss = document.createElement('span');
       gloss.className = 'log-meaning';
-      gloss.textContent = entry.meaningKo;
+      renderMeaning(gloss, entry);
       cell.append(gloss);
     }
   }
@@ -192,7 +203,7 @@ mountOrbits(byId('orbits'), () => state);
 setState('loading');
 const supported = new Intl.ListFormat('ko').format(demoLanguages.map(code => languageNames.of(code)));
 byId('engine-note').textContent = '다국어 데모에서는 ' + demoLanguages.length +
-  '개 언어의 표본 어휘를 사용합니다. 두 AI는 무작위로 고른 전문 용어로 시작합니다. ' +
+  '개 언어의 표본 어휘를 사용합니다. 두 AI는 일상어와 전문 용어를 섞은 목록에서 무작위로 첫 단어를 고릅니다. ' +
   supported + ' 단어가 나올 수 있습니다.';
 if (document.documentElement.dataset.engine !== 'demo') {
   try {
@@ -204,7 +215,7 @@ if (document.documentElement.dataset.engine !== 'demo') {
       byId('mode-label').textContent = '생성형 AI';
       byId('mode').setAttribute('aria-label', '생성형 AI 모델 안내');
       byId('engine-note').textContent = 'AI A는 ' + config.models[0] + ', AI B는 ' + config.models[1] +
-        ' 모델입니다. 각 모델이 단어를 고르고 사용한 뜻을 한국어로 설명합니다.';
+        ' 모델입니다. 각 모델이 단어를 고르고 한국어 표제어와 설명을 덧붙입니다.';
     }
   } catch {
     byId('engine-note').textContent += ' 서버 연결을 확인하지 못해 데모로 실행 중입니다.';
