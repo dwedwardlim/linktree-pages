@@ -1,4 +1,4 @@
-import { demoOpening, isMatch, normalizeWord, pickDemo } from './game.js';
+import { demoLanguages, demoOpening, isMatch, normalizeWord, pickDemo } from './game.js?v=7b754b74bc';
 import { mountOrbits } from './orbits.js';
 
 const byId = id => document.getElementById(id);
@@ -7,7 +7,7 @@ const [status, round, actionLabel, actionIcon, log, comparison, speed, feedback]
   'status', 'round', 'play-label', 'play-icon', 'history-body', 'comparison', 'speed', 'feedback',
 ].map(byId);
 const labels = ['a', 'b'].map(side => ({
-  word: byId('word-' + side), language: byId('language-' + side),
+  word: byId('word-' + side), language: byId('language-' + side), meaning: byId('meaning-' + side),
 }));
 const languageNames = new Intl.DisplayNames(['ko'], { type: 'language', fallback: 'code' });
 const roundNumber = count => String(count).padStart(2, '0');
@@ -37,12 +37,14 @@ function setState(next) {
 }
 
 function renderPair(pair, matched, animate = false) {
-  labels.forEach(({ word, language }, i) => {
+  labels.forEach(({ word, language, meaning }, i) => {
     const entry = pair?.[i];
     word.classList.remove('reveal');
     word.textContent = entry?.word ?? '—';
     word.lang = entry?.language ?? '';
+    word.title = entry?.word ?? '';
     language.textContent = entry?.language.toUpperCase() ?? '—';
+    meaning.textContent = entry?.meaningKo ?? '';
     if (entry) {
       const name = document.createElement('span');
       name.textContent = languageNames.of(entry.language);
@@ -80,6 +82,12 @@ function addRound(pair, animate) {
     badge.className = 'log-language';
     badge.textContent = entry.language.toUpperCase();
     cell.append(word, badge);
+    if (entry.meaningKo) {
+      const gloss = document.createElement('span');
+      gloss.className = 'log-meaning';
+      gloss.textContent = entry.meaningKo;
+      cell.append(gloss);
+    }
   }
   const result = row.insertCell();
   result.className = matched ? 'result match' : 'result';
@@ -182,6 +190,9 @@ dialog.addEventListener('click', event => {
 
 mountOrbits(byId('orbits'), () => state);
 setState('loading');
+const supported = new Intl.ListFormat('ko').format(demoLanguages.map(code => languageNames.of(code)));
+byId('engine-note').textContent = '다국어 데모에서는 ' + demoLanguages.length +
+  '개 언어의 표본 어휘를 사용합니다. ' + supported + ' 단어가 나올 수 있습니다.';
 if (document.documentElement.dataset.engine !== 'demo') {
   try {
     const response = await fetch('./api/config', { signal: AbortSignal.timeout(4000) });
@@ -192,7 +203,7 @@ if (document.documentElement.dataset.engine !== 'demo') {
       byId('mode-label').textContent = '생성형 AI';
       byId('mode').setAttribute('aria-label', '생성형 AI 모델 안내');
       byId('engine-note').textContent = 'AI A는 ' + config.models[0] + ', AI B는 ' + config.models[1] +
-        ' 모델입니다. 고정 어휘 목록 없이 각 모델이 아는 단어를 고릅니다.';
+        ' 모델입니다. 각 모델이 단어를 고르고 사용한 뜻을 한국어로 설명합니다.';
     }
   } catch {
     byId('engine-note').textContent += ' 서버 연결을 확인하지 못해 데모로 실행 중입니다.';

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0b13">
   <title>Mindmeld · 두 AI, 하나의 단어</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./style.css?v=ceb5ba3b42">
+  <script type="module" src="./app.js?v=dc70a51237"></script>
 </head>
 <body>
   <header class="site-header">
@@ -36,11 +36,13 @@
           <div class="agent-label"><i></i> AI <b>A</b></div>
           <div class="word" id="word-a" dir="auto">달</div>
           <span class="language" id="language-a">KO <span>한국어</span></span>
+          <div class="meaning" id="meaning-a"></div>
         </div>
         <div class="agent agent-b">
           <div class="agent-label"><i></i> AI <b>B</b></div>
           <div class="word" id="word-b" dir="auto">ocean</div>
           <span class="language" id="language-b">EN <span>영어</span></span>
+          <div class="meaning" id="meaning-b">바다</div>
         </div>
         <div class="comparison" id="comparison" aria-label="불일치">≠</div>
       </div>
@@ -84,7 +86,8 @@
       <li>같은 언어 코드와 같은 표기의 단어가 동시에 나오면 게임이 끝납니다.</li>
     </ol>
     <p class="dialog-note">단어의 유니코드 표기를 NFC로 정리해 비교합니다. 번역어, 철자가 다른 단어, 표기가 같아도 언어가 다른 단어는 별개로 판정합니다.</p>
-    <p class="dialog-note" id="engine-note">다국어 데모에서는 5개 언어의 표본 어휘를 두 연상 알고리즘이 독립적으로 탐색합니다.</p>
+    <p class="dialog-note">외국어 단어 아래에는 이번 라운드에서 사용한 뜻이 한국어로 표시됩니다.</p>
+    <p class="dialog-note" id="engine-note"></p>
     <div class="sources">
       <a href="https://play.saythesamething.com/how-it-works.html" target="_blank" rel="noopener noreferrer">OK Go의 게임 규칙 ↗</a>
       <a href="https://wiki.improvresourcecenter.com/index.php?title=Mind_Meld" target="_blank" rel="noopener noreferrer">즉흥극 Mind Meld ↗</a>
