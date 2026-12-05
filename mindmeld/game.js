@@ -1,4 +1,4 @@
-import { additionalTerms } from './vocabulary.js?v=aa7f0ae6f4';
+import { additionalTerms } from './vocabulary.js?v=ef2562ca3e';
 
 const blockedCharacters = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u;
 

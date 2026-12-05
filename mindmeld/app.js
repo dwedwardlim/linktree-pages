@@ -1,4 +1,4 @@
-import { demoConceptCount, demoLanguages, isMatch, normalizeWord, pickDemo } from './game.js?v=e21763fac2';
+import { demoConceptCount, demoLanguages, isMatch, normalizeWord, pickDemo } from './game.js?v=000c41ecd8';
 import { mountOrbits } from './orbits.js';
 
 const byId = id => document.getElementById(id);
