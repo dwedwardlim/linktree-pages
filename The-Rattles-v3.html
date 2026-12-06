@@ -30,10 +30,13 @@
   .step[data-light]{opacity:.36}
   .step[data-current]:not([data-note]){background:#d0d0d0}
   .step[data-note][data-current]{opacity:1;outline:2px solid var(--voice);outline-offset:1px}
+  #midi{position:absolute;right:1%;top:1%;padding:12px 14px;border:1px solid;border-radius:24px;background:white;color:#202020;font:bold 14px system-ui;text-decoration:none}
+  #midi:hover,#midi:focus-visible{background:#202020;color:white}
 </style>
 <main>
   <div class="stage">
     <canvas id="stage" aria-label="해골 밴드"></canvas>
+    <a id="midi" hidden aria-label="마지막으로 완성한 연주 MIDI 다운로드" title="마지막으로 완성한 연주 다운로드">↓ MIDI</a>
     <button id="go" type="button" aria-label="연주 시작"></button>
   </div>
   <section class="session" aria-label="합주 진행">
@@ -354,6 +357,82 @@ class Ensemble {
   }
 }
 
+// SMF format 1. A fixed 120 BPM clock at 960 PPQ preserves independent tempos.
+function encodeMidi(events, origin, initialMutes, finish) {
+  const tick = t => Math.max(0, Math.round((t-origin)*1920))
+  const lanes = [[],[],[],[],[]]
+  const silent = initialMutes.slice()
+  function cut(lane, time, pitch) {
+    for (const n of lanes[lane]) {
+      if (pitch == null || n.pitch === pitch) n.end = Math.min(n.end,time)
+    }
+  }
+  for (const e of events.slice().sort((a,b)=>a.at-b.at)) {
+    const time = tick(e.at), id = e.id
+    if (e.kind === 'rest') {
+      lanes.forEach((_,i)=>cut(i,time))
+    } else if (e.kind === 'mute') {
+      silent[id] = e.muted
+      if (e.muted) {
+        cut(id,time)
+        if (id === 2) cut(4,time)
+      }
+    } else if (!silent[id]) {
+      function add(lane,pitch,seconds,velocity) {
+        cut(lane,time,lane === 0 || lane === 3 ? null : pitch)
+        lanes[lane].push({pitch,start:time,end:tick(e.at+seconds),
+          velocity:Math.max(1,Math.min(127,Math.round(velocity)))})
+      }
+      for (const n of e.notes) {
+        if (id === 2) {
+          const level = {K:100,S:90,H:e.step%2?50:66,T:82}[n]
+          add(2,{K:36,S:38,H:42,T:45}[n],.12,level*e.accent)
+        } else add(id,n,e.duration*[2.2,2.7,0,2][id],96*e.accent)
+      }
+      if (e.drumPitch != null) add(4,e.drumPitch,.19,42)
+    }
+  }
+  const bytes = s => Array.from(s,c=>c.charCodeAt(0))
+  const vlq = n => {
+    const result = [n & 127]
+    while (n >>= 7) result.unshift(128 | (n & 127))
+    return result
+  }
+  const chunk = (tag,data) => [...bytes(tag),...[24,16,8,0].map(s=>(data.length>>>s)&255),...data]
+  const track = (name,messages) => {
+    const data = [0,255,3,...vlq(name.length),...bytes(name)]
+    let last = 0
+    for (const [time,...msg] of messages.sort((a,b)=>a[0]-b[0])) {
+      data.push(...vlq(time-last),...msg)
+      last = time
+    }
+    data.push(...vlq(Math.max(0,tick(finish)-last)),255,47,0)
+    return chunk('MTrk',data)
+  }
+  const tracks = [track('The Rattles',[[0,255,81,3,7,161,32]])]
+  lanes.forEach((notes,i)=>{
+    if (i===4 && !notes.length) return
+    const channel = [0,1,9,2,3][i]
+    const messages = i===2 ? [] : [[0,192+channel,[32,0,0,27,80][i]]]
+    for (const n of notes) {
+      if (n.end<=n.start) continue
+      messages.push([n.start,144+channel,n.pitch,n.velocity],[n.end,128+channel,n.pitch,0])
+    }
+    tracks.push(track(['Bass','Piano','Drums','Guitar','Drum tone'][i],messages))
+  })
+  return new Uint8Array([...chunk('MThd',[0,1,0,tracks.length,3,192]),...tracks.flat()])
+}
+
+const midi = document.getElementById('midi')
+let takeEvents, takeStart, takeMutes
+function publishMidi() {
+  const file = encodeMidi(takeEvents,takeStart,takeMutes,end-1.4)
+  if (midi.hasAttribute('href')) URL.revokeObjectURL(midi.href)
+  midi.href = URL.createObjectURL(new Blob([file],{type:'audio/midi'}))
+  midi.download = 'The-Rattles-'+Date.now()+'.mid'
+  midi.hidden = false
+}
+
 const $=id=>document.getElementById(id),go=$('go')
 let buffers, voices=[]
 const source = await fetch('The-Rattles-Live.html').then(r=>r.text())
@@ -529,7 +608,10 @@ async function toggle() {
   if (document.hidden) { await ac.suspend(); return }
   if (!started) {
     setup()
-    ensemble.start(ac.currentTime + .05)
+    takeEvents = []
+    takeMutes = muted.slice()
+    takeStart = ac.currentTime + .05
+    ensemble.start(takeStart)
     rememberTake()
     started = true
   }
@@ -570,6 +652,7 @@ function tick() {
       event.notes.forEach(note => play(id, note, at, step, duration,event.accent))
       if (drumPitch != null) playDrumTone(drumPitch, at)
     }
+    if (event.kind === 'rest' || event.notes?.length) takeEvents.push(event)
     queue.push(event)
   }
   while (queue.length && queue[0].at <= time) showEvent(queue.shift())
@@ -577,7 +660,8 @@ function tick() {
   if (time >= end) {
     running = false
     finished = true
-    phaseNote.textContent = '합주를 마쳤습니다.'
+    publishMidi()
+    phaseNote.textContent = '합주를 마쳤습니다. MIDI를 다운로드할 수 있습니다.'
     state()
   }
 }
@@ -609,6 +693,7 @@ document.addEventListener('keydown', event => {
   if (/^[1-4]$/.test(event.key)) {
     const id = Number(event.key) - 1
     muted[id] = !muted[id]
+    if (started && !finished) takeEvents.push({kind:"mute", id, muted:muted[id], at:ac.currentTime})
     tracks[id].row.toggleAttribute('data-muted', muted[id])
     if (channels) {
       channels[id].gain.setTargetAtTime(+!muted[id], ac.currentTime, .012)
