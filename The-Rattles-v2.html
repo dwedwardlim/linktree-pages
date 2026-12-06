@@ -1,0 +1,766 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>The Rattles ver.2</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#fff;color:#22201d;font:14px/1.4 system-ui,sans-serif}
+  main{width:min(100%,1100px,max(640px,calc(177.68svh - 320px)))}
+  .stage{position:relative}
+  canvas{display:block;width:100%;height:auto}
+  #go{position:absolute;left:44.1%;top:46%;width:16.3%;height:29.3%;display:grid;place-items:center;border:0;padding:0;border-radius:50%;background:transparent;cursor:pointer;touch-action:manipulation}
+  #go:focus-visible{outline:3px solid #202020}
+  #go:active{background:#0001}
+  #go[data-error]{outline:3px solid #b23}
+  .session{--label-width:1.45rem;--score-gap:clamp(2px,.6vw,5px);margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #dedede}
+  #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px calc(var(--label-width) + var(--score-gap));padding:0}
+  #phases li{position:relative;height:5px;border-radius:3px;background:#eeeeee}
+  #phases [data-passed]{background:#bfbfbf}
+  #phases [aria-current]{background:#202020}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #score{display:grid;gap:3px}
+  .track{display:grid;grid-template-columns:var(--label-width) repeat(var(--steps,16),minmax(0,1fr));gap:var(--score-gap);align-items:center;--voice:#202020}
+  .track[data-lane="0"]{--voice:#969696}
+  .track[data-lane="1"]{--voice:#484848}
+  .track[data-lane="2"]{--voice:#202020}
+  .track[data-lane="3"]{--voice:#707070}
+  .track-label{color:#262626;font-size:.6875rem;font-weight:700;line-height:1;letter-spacing:.02em}
+  .track[data-muted]{opacity:.45}
+  .step{height:7px;border-radius:2px;background:#e8e8e8}
+  .step:nth-child(4n + 2){box-shadow:-1px 0 #a3a3a3}
+  .step[data-note]{background:var(--voice);opacity:.82}
+  .step[data-light]{opacity:.36}
+  .step[data-current]:not([data-note]){background:#d0d0d0}
+  .step[data-note][data-current]{opacity:1;outline:2px solid var(--voice);outline-offset:1px}
+</style>
+<main>
+  <div class="stage">
+    <canvas id="stage" aria-label="해골 밴드"></canvas>
+    <button id="go" type="button" aria-label="연주 시작"></button>
+  </div>
+  <section class="session" aria-label="합주 진행">
+    <ol id="phases">
+      <li aria-current="step"><span class="sr-only">음 탐색</span></li>
+      <li><span class="sr-only">박자 맞추기</span></li>
+      <li><span class="sr-only">화음 맞추기</span></li>
+      <li><span class="sr-only">합주 완성</span></li>
+    </ol>
+    <div class="sr-only">
+      <p id="phase-note" role="status"></p>
+      <div><span id="measure"></span><span id="tempo"></span></div>
+    </div>
+    <div id="score" aria-hidden="true"></div>
+  </section>
+</main>
+<!-- Sample credits: N. Brosowsky, tonejs-instruments
+https://github.com/nbrosowsky/tonejs-instruments (CC BY 3.0 https://creativecommons.org/licenses/by/3.0/)
+Acoustic kit via https://github.com/Tonejs/audio/tree/master/drum-samples from https://github.com/cwilso/web-audio-samples
+Samples trimmed, converted to mono, normalized and transposed. -->
+<script type="module">
+const range = count => Array.from({ length: count }, (_, i) => i)
+const pick = items => items[Math.floor(Math.random() * items.length)]
+const pc = note => (note % 12 + 12) % 12
+const beatsToSteps = 4
+const barsPerRound = 4
+const roundCount = 4
+const maxMeter = 7
+const listeningDelay = .13
+const noteNames = 'C D♭ D E♭ E F G♭ G A♭ A B♭ B'.split(' ')
+const meters = [3, 4, 5, 6, 7]
+const tempoBands = [[80, 83, 86, 89], [93, 96, 99, 102], [107, 110, 113, 116], [120, 123, 126, 128]]
+const progressions = [[0, 5, 8, 7], [0, 3, 10, 5], [0, 8, 3, 7], [0, 7, 10, 8]]
+const openingFills = [[1, 3, 5, 7, 9, 11], [2, 3, 6, 7, 10, 11], [1, 2, 5, 6, 9, 10], [1, 2, 3, 6, 9, 11]]
+const chordTypes = {
+  0: [[0, 3, 7, 10], 'm7'], 3: [[0, 4, 7, 11], 'maj7'],
+  5: [[0, 3, 7, 10], 'm7'], 7: [[0, 4, 7, 10], '7'],
+  8: [[0, 4, 7, 11], 'maj7'], 10: [[0, 4, 7, 10], '7'],
+}
+const fifths = range(12).map(i => pc(i * 7))
+
+function shuffle(items) {
+  const shuffled = [...items]
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const note = shuffled[i]
+    shuffled[i] = shuffled[j]
+    shuffled[j] = note
+  }
+  return shuffled
+}
+
+function createPlayers(previous) {
+  const guitarKey = pick(range(12).filter(note => note !== previous?.lead))
+  const keys = [...shuffle(range(12).filter(note => note !== guitarKey)).slice(0, 3), guitarKey]
+  const signatures = shuffle(meters)
+  const bands = shuffle(tempoBands)
+  const paths = shuffle(progressions)
+  return keys.map((key, id) => ({
+    id, key, meter: signatures[id], progression: paths[id],
+    bpm: pick(bands[id].filter(tempo => id !== 3 || tempo !== previous?.bpm)),
+    chromatic: shuffle(range(12)), motif: pick([[0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 1, 2]]), plan: null,
+    listeningSpace: 1.7, lastAttack: -Infinity, chromaticIndex: 0,
+  }))
+}
+
+function chord(key, degree) {
+  const root = pc(key + degree)
+  const [intervals, name] = chordTypes[degree]
+  return { notes: intervals.map(interval => pc(root + interval)), label: noteNames[root] + name }
+}
+
+function median(values) {
+  const ordered = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(ordered.length / 2)
+  return (ordered[middle] + ordered[Math.floor((ordered.length - 1) / 2)]) / 2
+}
+
+// Times in seconds; accent is the actual normalized attack gain.
+function estimatePulse(events) {
+  const e = events.filter(x => Number.isFinite(x.at) && Number.isFinite(x.accent)).sort((a,b)=>a.at-b.at).slice(-160);
+  if(e.length<8) return null;
+  const origin=e[0].at, span=e.at(-1).at-origin;
+  const candidates=[];
+  for(let bpm=55;bpm<=180;bpm+=0.5){
+    const period=60/bpm;
+    let re=0,im=0,w=0;
+    for(const x of e){const a=2*Math.PI*(x.at-origin)/period, g=x.accent**2; re+=g*Math.cos(a);im+=g*Math.sin(a);w+=g;}
+    const score=Math.hypot(re,im)/Math.max(w,1e-9);
+    candidates.push({period,score,phase:origin+Math.atan2(im,re)*period/(2*Math.PI)});
+  }
+  candidates.sort((a,b)=>(b.score+.015*b.period)-(a.score+.015*a.period));
+  const p=candidates[0]; if(p.score<.22) return null;
+  const bins=new Map();
+  for(const x of e){const n=Math.round((x.at-p.phase)/p.period);if(Math.abs(x.at-p.phase-n*p.period)<p.period*.19) bins.set(n,Math.max(bins.get(n)||0,x.accent));}
+  const models=[];
+  for(const meter of [3,4,5,6,7]){
+    if(span<p.period*meter*2.5) continue;
+    for(let offset=0;offset<meter;offset++){
+      let a=0,b=0,na=0,nb=0;
+      for(const [n,g] of bins){if(((n-offset)%meter+meter)%meter===0){a+=g;na++;}else{b+=g;nb++;}}
+      if(na<3||nb<4)continue;
+      models.push({meter,offset,score:a/na-b/nb});
+    }
+  }
+  models.sort((a,b)=>b.score-a.score);const m=models[0];
+  return {bpm:60/p.period,period:p.period,phase:p.phase,meter:m&&m.score>.12?m.meter:null,downbeat:m&&m.score>.12?p.phase+m.offset*p.period:null,confidence:p.score,meterConfidence:m?.score||0};
+}
+function entrain(player, pulse, at, speed=1){
+  if(!pulse)return 0;
+  // Convert physical tempo to the application's playback tempo only at output.
+  player.bpm += .65*(pulse.bpm/speed-player.bpm);
+  if(pulse.meter!=null)player.meter=pulse.meter;
+  const phase=pulse.downbeat??pulse.phase, cycle=pulse.downbeat==null?pulse.period:pulse.period*pulse.meter;
+  const error=phase+Math.round((at-phase)/cycle)*cycle-at;
+  return Math.max(-pulse.period*.15,Math.min(pulse.period*.15,error*.25));
+}
+function rhythmTests(){
+  return [3,4,5,7].map(meter=>{
+    const events=[];for(let n=0;n<meter*8;n++){
+      if(n%11!==4||n%meter===0)events.push({at:2+n*.6+.012*Math.sin(n*7),accent:n%meter===0?1:.46});
+      events.push({at:2+n*.6+.3+.008*Math.cos(n),accent:.13});
+    }
+    const p=estimatePulse(events), player={bpm:83,meter:4};let at=2.07;
+    for(let i=0;i<8;i++)at+=entrain(player,p,at);
+    return {expected:meter,estimated:p?.meter,bpm:p?.bpm,finalBpm:player.bpm,phaseError:Math.abs(at-(p?.downbeat+Math.round((at-p?.downbeat)/(p?.period*meter))*p?.period*meter)),pass:p?.meter===meter&&Math.abs(p.bpm-100)<2};
+  });
+}
+if(typeof module!=='undefined')module.exports={estimatePulse,entrain,rhythmTests};
+
+// Recover a pulse from audible attacks even when a voice skips some beats.
+function hear(history, cutoff, round, ignoreId = -1) {
+  const pulses = []
+  const pitches = range(12).map(() => 0)
+  const roots = range(12).map(() => 0)
+  const voices = history.filter(event => event.round === round && event.at <= cutoff && event.id !== ignoreId)
+  for (const id of range(4)) {
+    const events = voices.filter(event => event.id === id)
+    const pulse = estimatePulse(events.map(({at,accent})=>({at,accent})))
+    if (pulse) pulses.push(pulse)
+    let previousBar = -1
+    for (const event of events) {
+      const entrance = event.bar !== previousBar
+      const accent = event.step === 0 ? 3 : entrance ? 1.75 : event.step % beatsToSteps === 0 ? 1 : .22
+      const weight = accent * (id === 2 ? .35 : 1) / Math.max(1, event.pitches.length)
+      for (const note of event.pitches) pitches[pc(note)] += weight
+      if (entrance && event.pitches.length) roots[pc(event.pitches[0])] += weight
+      previousBar = event.bar
+    }
+  }
+  return { pulses, pitches, roots }
+}
+
+function bestKey({ pitches, roots }) {
+  if (pitches.every(weight => weight === 0)) return null
+  const minor = [0, 2, 3, 5, 7, 8, 10]
+  const strength = key => minor.reduce((sum, interval) => sum + pitches[pc(key + interval)], 0)
+    + roots[key] * .9 + pitches[key] * .35 + roots[pc(key + 7)] * .15
+  return range(12).reduce((a, b) => strength(b) > strength(a) ? b : a)
+}
+
+function heardPianoChord(history, round, bar, cutoff) {
+  const piano = history.find(event => event.id === 1 && event.round === round && event.bar === bar
+    && event.at <= cutoff && event.pitches.length >= 3)
+  if (!piano) return null
+  const [root, third, seventh] = piano.pitches.map(pc)
+  const suffix = pc(third - root) === 3 ? 'm7' : pc(seventh - root) === 11 ? 'maj7' : '7'
+  return { notes: [root, third, pc(root + 7), seventh], label: noteNames[root] + suffix }
+}
+
+function followBand(player, history, at, round) {
+  const evidence = hear(history, at - listeningDelay, round - 1)
+  if (!evidence.pulses.length) return
+
+
+  const home = heardPianoChord(history, round - 1, 0, at - listeningDelay)
+  const key = home?.notes[0] ?? bestKey(evidence) ?? player.key
+
+
+
+  if (round === 3) player.key = key
+  else {
+    const index = fifths.indexOf(player.key)
+    const distance = pc(fifths.indexOf(key) - index + 6) - 6
+    player.key = fifths[pc(index + Math.sign(distance) * Math.min(round, Math.abs(distance)))]
+  }
+  return evidence.pulses.sort((a,b)=> (b.confidence+b.meterConfidence+Number(!!b.meter))-(a.confidence+a.meterConfidence+Number(!!a.meter)))[0]
+}
+
+function chooseChord(player, history, round, bar, at) {
+  const phraseBar = bar % barsPerRound
+  const usual = player.progression[phraseBar]
+  if (round === 0) return chord(player.key, usual)
+  if (round === 3 && bar === 3) return chord(player.key, 7)
+  const accompaniment = heardPianoChord(history, round - 1, bar, at - listeningDelay)
+  if (accompaniment) return accompaniment
+  const recent = history.filter(event => event.at >= at - 4)
+  const heardRound = bar === 0 ? round - 1 : round
+  const { pitches, roots } = hear(recent, at - listeningDelay, heardRound, round < 3 ? player.id : -1)
+  const options = round === 1 ? [usual, [0, 5, 3, 7][phraseBar]] : [0, 3, 5, 7, 8, 10]
+  const candidates = options.map(degree => chord(player.key, degree))
+  const strength = candidate => candidate.notes.reduce((sum, note) => sum + pitches[note], 0)
+    + roots[candidate.notes[0]] * .6
+  return candidates.reduce((a, b) => strength(b) > strength(a) ? b : a)
+}
+
+function near(note, pitch) {
+  return pitch + 12 * Math.round((note - pitch) / 12)
+}
+
+function fitMelody(note, pitches) {
+  return pitches.map(pitch => near(note, pitch)).reduce((a, b) => Math.abs(a - note) <= Math.abs(b - note) ? a : b)
+}
+
+function accompaniesKick(beat) {
+  return beat === 0 || beat % 4 === 2
+}
+
+function refreshListening(player, history, at, round) {
+  if (round === 0) return
+  const previous = history.filter(event => event.id !== player.id && event.round === round - 1
+    && event.at <= at - listeningDelay)
+  if (!previous.length) return
+  const duration = Math.max(1, at - previous[0].at)
+  // A crowded round makes the player listen for a longer opening next time.
+  player.listeningSpace = previous.length / duration > 9 ? 2.4 : 1.7
+}
+
+function heardGroove(history, round, bar, at) {
+  const accents = history.filter(event => event.round === round - 1 && event.bar === bar
+    && event.at <= at - listeningDelay && (event.id === 0 || event.id === 2 && event.drum !== 'H'))
+  return {
+    bass: accents.filter(event => event.id === 0).map(event => event.step),
+    kicks: accents.filter(event => event.kick).map(event => event.step),
+    occupied: new Set(accents.map(event => event.step)),
+  }
+}
+
+function chooseAttacks(player, history, round, bar, at, groove) {
+  const { id, meter } = player
+  const length = meter * beatsToSteps
+  const lastBeat = length - beatsToSteps
+  if (id === 0) {
+    const anchors = range(meter).filter(accompaniesKick).map(beat => beat * beatsToSteps)
+    const kick = groove.kicks.find(step => step > 0 && step < length && step % 4 === 3)
+    return [...anchors, kick ?? (bar % 2 === 0 ? 7 : length - 1)]
+  }
+  if (id === 1) {
+    const middle = range(meter - 2).map(i => (i + 1) * beatsToSteps + 2)
+    const pressure = step => Number(groove.occupied.has(step)) * 2
+      + Number(groove.occupied.has(step - 1)) + Number(groove.occupied.has(step + 1))
+    middle.sort((a, b) => pressure(a) - pressure(b) || (bar % 2 ? b - a : a - b))
+    return [2, lastBeat + 2, middle[0]]
+  }
+  if (id === 3) {
+    const piano = history.findLast(event => event.id === 1 && event.at <= at - listeningDelay
+      && event.at >= at - 4 && event.round >= round - 1)
+    const answerBeat = piano ? 1 + (Math.floor(piano.step / beatsToSteps) % (meter - 1)) : meter - 1
+    const pickup = bar % 2 === 0 ? [1, 3, 4] : [1, 5, 7]
+    return [...pickup, answerBeat * beatsToSteps + 1, answerBeat * beatsToSteps + 3]
+  }
+  return []
+}
+
+function planMeasure(player, history, round, bar, at) {
+  const { id, bpm, meter, key } = player
+  const selected = chooseChord(player, history, round, bar, at)
+  const tonic = chord(key, 0)
+  const final = round === 3 && bar === barsPerRound - 1
+  const opening = round === 0
+  const groove = heardGroove(history, round, bar, at)
+  const attacks = opening ? openingFills[id] : chooseAttacks(player, history, round, bar, at, groove)
+  const length = meter * beatsToSteps
+  const drumAnswer = groove.bass.find(step => step >= 5 && step < length && step % 4 === 3)
+  const openingMelody = id === 3 && !opening ? history.filter(event => event.id === 3 && event.round === 0
+    && event.bar === bar && event.at <= at - listeningDelay).flatMap(event => event.pitches) : []
+  const anchors = [[0, 8], [2, meter * beatsToSteps - 2], [0, 4], [1, 5]][id]
+  const steps = range(length).map(step => {
+    const beat = Math.floor(step / beatsToSteps)
+    const downbeat = step % beatsToSteps === 0
+    const cadence = final && beat === meter - 1
+    const harmony = cadence ? tonic : selected
+    const [root, third, fifth, seventh] = harmony.notes
+    if (cadence && !downbeat) return { notes: [] }
+    const subdivision = step % beatsToSteps
+    const openingFill = opening ? attacks.indexOf(step) : -1
+    const anchor = cadence || (opening ? step === 0 || (openingFill >= 0 && openingFill < 3) : anchors.includes(step))
+    const preferred = anchor || attacks.includes(step) || (opening && downbeat)
+    if (id === 2) {
+      let notes = []
+      if (downbeat) {
+        if (cadence || (opening ? beat % 2 === 0 : accompaniesKick(beat))) notes = ['K', 'H']
+        else notes = beat % 2 ? ['S', 'H'] : ['H']
+      } else if (step === drumAnswer) notes = ['K']
+      else if (round >= 2 && bar % 2 && step === length - 1) notes = ['T']
+      else if (step % 2 === 0 || (opening ? attacks.includes(step) : round >= 2 && step % 8 === 3)) notes = ['H']
+      const kitPattern = notes.length > 0
+      if (!kitPattern) notes = ['H']
+      const drumPitch = notes.includes('K') ? near(36, root) : notes.includes('T') ? near(45, fifth) : null
+      return { notes, drumPitch, anchor, preferred: preferred || kitPattern }
+    }
+    const register = [35, 58, 0, 67][id]
+    const replySlot = id === 0 ? subdivision === 3 || downbeat && beat % 2 === 0
+      : id === 1 ? subdivision === 2 : subdivision % 2 === 1
+    if (!preferred && !replySlot) return { notes: [] }
+    let notes
+    if (id === 0) notes = [near(register, downbeat ? root : fifth)]
+    if (id === 1) {
+      const wide = !opening && !cadence && !groove.occupied.has(step) && (bar + round + beat) % 2 === 0
+      if (!opening || beat % 2 === 0) {
+        notes = [near(53, root), near(wide ? 65 : 58, third), near(wide ? 70 : 63, seventh)]
+        if (wide && round >= 2) notes.push(near(74, fifth))
+      } else notes = [near(register, downbeat ? root : third)]
+    }
+    if (id === 3) {
+      const melodic = harmony.notes[player.motif[(step + beat) % 4]]
+      const earlier = openingMelody[Math.floor(step * openingMelody.length / length)]
+      const note = !cadence && earlier != null ? fitMelody(earlier, harmony.notes)
+        : near(register, step === 0 || cadence ? root : melodic)
+      notes = [note]
+    }
+    return { notes, anchor, preferred, chromatic: openingFill >= 0, register }
+  })
+  return { bpm, meter, key, chord: selected, steps }
+}
+
+function decideHit(player, plan, step, history, at, duration) {
+  const offer = plan.steps[step]
+  if (!offer.notes.length) return { notes: [] }
+  if (!offer.anchor) {
+    const { id, listeningSpace } = player
+    const partner = [2, 3, 0, 1][id]
+    const now = at - listeningDelay
+    const room = now - duration * listeningSpace
+    const answer = now - duration * (listeningSpace + 1.6)
+    const nearby = new Set()
+    let heardPartner = false
+    for (let i = history.length - 1; i >= 0; i--) {
+      const event = history[i]
+      if (event.at > now || event.id === id) continue
+      if (event.at < answer) break
+      if (event.at >= room) nearby.add(event.id)
+      if (event.id === partner && (id !== 0 || event.kick)) heardPartner = true
+    }
+    if (nearby.size === 3) return { notes: [] }
+    const ownGap = at - player.lastAttack
+    const enters = offer.preferred ? nearby.size <= 1 || heardPartner || ownGap >= duration * 5
+      : heardPartner && ownGap >= duration * 1.8
+    if (!enters) return { notes: [] }
+  }
+  player.lastAttack = at
+  if (offer.chromatic) {
+    const pitch = player.chromatic[player.chromaticIndex++ % player.chromatic.length]
+    return { notes: [near(offer.register, pitch)] }
+  }
+  return { notes: offer.notes, drumPitch: offer.drumPitch }
+}
+
+class Ensemble {
+  constructor(players) {
+    this.players = players
+    this.history = []
+    this.round = 0
+    this.finished = false
+    this.roundEnd = Infinity
+  }
+
+  start(at, heardThrough = at, speed = 1) {
+    for (const player of this.players) {
+      const pulse = this.round && followBand(player, this.history, heardThrough, this.round)
+      refreshListening(player, this.history, heardThrough, this.round)
+      player.at = at + (pulse ? entrain(player,pulse,at,speed) : 0)
+      if (pulse && this.round===3) player.bpm=pulse.bpm/speed
+      player.bpm=Math.max(74,Math.min(133,player.bpm))
+      player.bar = 0
+      player.step = 0
+      player.plan = null
+      player.lastAttack = -Infinity
+    }
+  }
+
+  get nextPlayer() {
+    return this.players.reduce((a, b) => a.at <= b.at ? a : b)
+  }
+
+  get nextTime() {
+    return this.finished ? Infinity : Math.min(this.nextPlayer.at, this.roundEnd)
+  }
+
+  delay(seconds) {
+    for (const player of this.players) player.at += seconds
+    this.roundEnd += seconds
+  }
+
+  advance(speed, muted) {
+    const player = this.nextPlayer
+    if (!Number.isFinite(player.at)) {
+      const at = this.roundEnd
+      if (this.round === roundCount - 1) {
+        this.finished = true
+        return { kind: 'finish', at }
+      }
+      const round = this.round++
+      const { pulses } = hear(this.history, at - listeningDelay, round)
+      const reference = pulses.length ? pulses : this.players
+      const bpm = median(reference.map(v=>v.bpm)) * (pulses.length ? 1 : speed)
+      const meter = reference.find(v=>v.meter)?.meter ?? 4
+      const duration = meter * 60 / bpm
+      this.roundEnd = Infinity
+      this.start(at + duration, at, speed)
+      return { kind: 'rest', round, at, duration, bpm, meter }
+    }
+
+    const { id, at } = player
+    if (player.plan && player.step === player.plan.steps.length) {
+      player.bar++
+      if (player.bar === barsPerRound) {
+        player.at = Infinity
+        if (!Number.isFinite(this.nextPlayer.at)) this.roundEnd = at
+        return { kind: 'idle', id, at }
+      }
+      player.step = 0
+      player.plan = null
+    }
+    player.plan ??= planMeasure(player, this.history, this.round, player.bar, at)
+    const { bar, plan } = player
+    const step = player.step++
+    const duration = 15 / (player.bpm * speed)
+    const { notes, drumPitch } = decideHit(player, plan, step, this.history, at, duration)
+    const accent = (.96+.08*Math.random())*(step===0?1.18:step%4===0?.81:step%2?.36:.49)
+    if (notes.length && !muted[id]) {
+      const pitches = id === 2 ? (drumPitch == null ? [] : [drumPitch]) : notes
+      this.history.push({ id, at, round: this.round, bar, step, accent, pitches,
+        drum: id === 2 ? notes[0] : null, kick: id === 2 && notes.includes('K') })
+    }
+    player.at += duration
+    return { kind: 'step', id, at, round: this.round, bar, step, accent, notes, drumPitch, duration, plan }
+  }
+}
+
+const $=id=>document.getElementById(id),go=$('go')
+let buffers, voices=[]
+const source = await fetch('The-Rattles-Live.html').then(r=>r.text())
+const bank = JSON.parse(source.match(/^const bank=(.*)$/m)[1])
+let ac,bus,channels,muted=[false,false,false,false]
+function setup(){
+ bus=ac.createGain();bus.gain.value=mixLevel
+ const comp=ac.createDynamicsCompressor();bus.connect(comp).connect(ac.destination)
+ channels=[-.16,-.31,0,.36].map((x,i)=>{
+ let g=ac.createGain(),pan=ac.createStereoPanner();pan.pan.value=x;g.gain.value=+!muted[i];g.connect(pan).connect(bus);return g})
+
+ voices=[]
+ buffers??=bank.map(group=>Object.fromEntries(Object.entries(group).map(([key,data])=>{
+ const bytes=atob(data),b=ac.createBuffer(1,bytes.length/2,44100),a=b.getChannelData(0)
+ for(let j=0;j<a.length;j++){
+ const val=bytes.charCodeAt(j*2)+256*bytes.charCodeAt(j*2+1)
+ a[j]=(val>=32768?val-65536:val)/32768
+ }
+ return [key,b]
+ })))
+}
+function play(i,n,t,step,dt,accent){
+ const samples=buffers[i],root=i===2?n:Object.keys(samples).reduce((a,b)=>Math.abs(n-a)<=Math.abs(n-b)?a:b)
+ const src=ac.createBufferSource(),g=ac.createGain()
+ src.buffer=samples[root]
+ src.playbackRate.value=i===2?1+(Math.random()-.5)*.016:2**((n-root)/12)
+ const vol=[.39,.11,{K:.57,S:.41,H:step%2?.13:.22,T:.36}[n],.28][i]
+ g.gain.setValueAtTime(vol*accent,t)
+ if(i!==2){
+ const hold=dt*[2.2,2.7,0,2][i]
+ g.gain.setTargetAtTime(0,t+hold,i===1?.16:.09)
+ if(i!==1){
+ if(voices[i]){voices[i].cancelScheduledValues(t);voices[i].setTargetAtTime(0,t,.022)}
+ voices[i]=g.gain
+ }
+ }
+ src.connect(g).connect(channels[i]);src.start(t)
+ src.onended=()=>{src.disconnect();g.disconnect()}
+}
+const phaseNotes = [
+  '네 연주자가 서로 다른 템포, 조성, 박자로 연주합니다.',
+  '기타가 첫 선율을 피아노가 연주한 코드에 맞추고, 베이스와 드럼이 박을 찾아갑니다.',
+  '피아노가 그루브에 맞춰 반주를 변주하고 네 악기가 한 번 더 서로 맞춥니다.',
+  '같은 박과 화성 위에서 네 악기가 마지막 네 마디를 연주합니다.',
+]
+const phases = Array.from($('phases').children)
+const phaseNote = $('phase-note')
+const measure = $('measure')
+const tempo = $('tempo')
+const score = $('score')
+const tracks = range(4).map(id => {
+  const row = document.createElement('div')
+  row.className = 'track'
+  row.dataset.lane = id
+  const cells = range(maxMeter * beatsToSteps).map(() => {
+    const cell = document.createElement('span')
+    cell.className = 'step'
+    return cell
+  })
+  row.append(...cells)
+  return { row, cells, cursor: null }
+})
+for (const [id, name] of [[2, 'D.'], [1, 'P.'], [3, 'G.'], [0, 'B.']]) {
+  const label = document.createElement('span')
+  label.className = 'track-label'
+  label.textContent = name
+  tracks[id].row.prepend(label)
+  score.append(tracks[id].row)
+}
+
+function showPhase(round) {
+  if (shownPhase === round) return
+  phases.forEach((phase, i) => {
+    if (i === round) phase.setAttribute('aria-current', 'step')
+    else phase.removeAttribute('aria-current')
+    phase.toggleAttribute('data-passed', i < round)
+  })
+  phaseNote.textContent = phaseNotes[round]
+  shownPhase = round
+}
+
+function clearCursor(track) {
+  track.cursor?.removeAttribute('data-current')
+  track.cursor = null
+}
+
+function showMeter(track, length) {
+  track.row.style.setProperty('--steps', length)
+  track.cells.forEach((cell, i) => { cell.hidden = i >= length })
+}
+
+function showEvent(event) {
+  if (event.kind === 'rest') {
+    last.fill(-10)
+    tracks.forEach(clearCursor)
+    return
+  }
+  const track = tracks[event.id]
+  clearCursor(track)
+  if (event.kind !== 'step') return
+
+  showPhase(event.round)
+  if (event.step === 0) {
+    showMeter(track, event.plan.steps.length)
+    track.cells.forEach(cell => { cell.removeAttribute('data-note'); cell.removeAttribute('data-light') })
+    if (event.id === 3) {
+      measure.textContent = `${event.bar + 1}/${barsPerRound}마디 · ${event.plan.meter}/4 · ${event.plan.chord.label}`
+      tempo.textContent = `${Math.round(event.plan.bpm * speed)} BPM`
+    }
+  }
+  track.cursor = track.cells[event.step]
+  track.cursor.toggleAttribute('data-note', event.notes.length > 0)
+  track.cursor.toggleAttribute('data-light', event.notes[0] === 'H')
+  track.cursor.setAttribute('data-current', '')
+  if (event.notes.length && event.notes[0] !== 'H') last[event.id] = event.at
+}
+
+const mixLevel = .68
+const takeStorageKey = 'the-rattles:last-take'
+let lastTake = readLastTake()
+let ensemble, shownPhase = -1, queue = [], running = false, finished = false, started = false
+let serial = 0, last = [-10, -10, -10, -10], end = Infinity, speed = 1
+
+function readLastTake() {
+  try {
+    const take = JSON.parse(localStorage.getItem(takeStorageKey))
+    if (take && Number.isInteger(take.bpm) && Number.isInteger(take.lead) && take.lead >= 0 && take.lead < 12) return take
+  } catch {
+    // Private storage can be unavailable, so remember the take in this tab.
+  }
+  return null
+}
+
+function rememberTake() {
+  const guitar = ensemble.players[3]
+  lastTake = { bpm: guitar.bpm, lead: guitar.key }
+  try { localStorage.setItem(takeStorageKey, JSON.stringify(lastTake)) } catch {
+    // The in-memory take still prevents repeats until the tab closes.
+  }
+}
+
+function reset() {
+  if (bus) { bus.disconnect(); bus = null; channels = null }
+  running = finished = started = false
+  queue = []
+  end = Infinity
+  last.fill(-10)
+  serial++
+  speed = 1
+  ensemble = new Ensemble(createPlayers(lastTake))
+  shownPhase = -1
+  showPhase(0)
+  measure.textContent = tempo.textContent = ''
+  tracks.forEach((track, i) => {
+    clearCursor(track)
+    showMeter(track, ensemble.players[i].meter * beatsToSteps)
+    track.cells.forEach(cell => { cell.removeAttribute('data-note'); cell.removeAttribute('data-light') })
+  })
+  draw(0)
+}
+
+function state() {
+  const label = running ? '일시정지' : finished ? '새 연주 시작' : started ? '이어 듣기' : '연주 시작'
+  go.setAttribute('aria-label', label)
+}
+
+async function toggle() {
+  if (running) { running = false; await ac.suspend(); return }
+  if (finished) reset()
+  ac ??= new AudioContext()
+  await ac.resume()
+  if (document.hidden) { await ac.suspend(); return }
+  if (!started) {
+    setup()
+    ensemble.start(ac.currentTime + .05)
+    rememberTake()
+    started = true
+  }
+  running = true
+  tick()
+}
+
+function dampDuringRest(start, duration) {
+  const restart = start + duration
+  bus.gain.setValueAtTime(mixLevel, Math.max(ac.currentTime, start - .04))
+  bus.gain.linearRampToValueAtTime(0, start)
+  bus.gain.setValueAtTime(mixLevel, restart)
+}
+
+function playDrumTone(note, at) {
+  const tone = ac.createOscillator()
+  const gain = ac.createGain()
+  tone.frequency.value = 440 * 2 ** ((note - 69) / 12)
+  gain.gain.setValueAtTime(0, at)
+  gain.gain.linearRampToValueAtTime(.11, at + .008)
+  gain.gain.exponentialRampToValueAtTime(.001, at + .19)
+  tone.connect(gain).connect(channels[2])
+  tone.start(at)
+  tone.stop(at + .20)
+  tone.onended = () => { tone.disconnect(); gain.disconnect() }
+}
+
+function tick() {
+  if (!running) return
+  const time = ac.currentTime
+  if (ensemble.nextTime < time) ensemble.delay(time + .025 - ensemble.nextTime)
+  while (ensemble.nextTime < time + .11) {
+    const event = ensemble.advance(speed, muted)
+    if (event.kind === 'finish') { end = event.at + 1.4; break }
+    if (event.kind === 'rest') dampDuringRest(event.at, event.duration)
+    if (event.kind === 'step') {
+      const { id, at, step, duration, drumPitch } = event
+      event.notes.forEach(note => play(id, note, at, step, duration,event.accent))
+      if (drumPitch != null) playDrumTone(drumPitch, at)
+    }
+    queue.push(event)
+  }
+  while (queue.length && queue[0].at <= time) showEvent(queue.shift())
+  draw(time)
+  if (time >= end) {
+    running = false
+    finished = true
+    phaseNote.textContent = '합주를 마쳤습니다.'
+    state()
+  }
+}
+
+let busy = false
+async function action(fn) {
+  if (busy) return
+  busy = true
+  delete go.dataset.error
+  try { await fn(); state() }
+  catch (error) {
+    console.error(error)
+    reset()
+    state()
+    go.dataset.error = ''
+    go.setAttribute('aria-label', '재생 실패. 다시 시도')
+  } finally { busy = false }
+}
+
+go.onclick = () => action(toggle)
+document.addEventListener('keydown', event => {
+  if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+  if (event.code === 'KeyN') action(async () => { const resume = running; reset(); if (resume) await toggle() })
+  if (event.code === 'ArrowRight' || event.code === 'ArrowLeft') {
+    event.preventDefault()
+    speed = Math.max(.75, Math.min(1.35, speed + (event.code === 'ArrowRight' ? .12 : -.12)))
+    if (started) tempo.textContent = `${Math.round(ensemble.players[3].bpm * speed)} BPM`
+  }
+  if (/^[1-4]$/.test(event.key)) {
+    const id = Number(event.key) - 1
+    muted[id] = !muted[id]
+    tracks[id].row.toggleAttribute('data-muted', muted[id])
+    if (channels) {
+      channels[id].gain.setTargetAtTime(+!muted[id], ac.currentTime, .012)
+      if (muted[id]) ensemble.history = ensemble.history.filter(note => note.id !== id || note.at <= ac.currentTime)
+    }
+    if (!running) draw(ac?.currentTime ?? 0)
+  }
+})
+document.addEventListener('visibilitychange', () => { if (document.hidden && running) action(toggle) })
+setInterval(tick, 25)
+
+const cv=$('stage'),ctx=cv.getContext('2d'),art=new Image(),reduce=matchMedia('(prefers-reduced-motion: reduce)')
+cv.width=1672;cv.height=941
+const heads=[
+ [212,288,.105,[[102,63],[346,63],[346,303],[256,303],[235,290],[181,285],[102,285]]],
+ [563,404,-.125,[[495,270],[629,270],[629,399],[580,405],[546,405],[495,398]]],
+ [896,235,.15,[[851,113],[978,113],[978,239],[908,240],[875,233],[851,231]]],
+ [1437,345,-.105,[[1308,135],[1538,135],[1538,344],[1467,344],[1410,353],[1393,368],[1309,368]]]
+]
+function draw(t){
+ if(!art.naturalWidth)return
+ ctx.drawImage(art,0,0,1672,941)
+ if(reduce.matches)return
+ heads.forEach(([x,y,amount,poly],i)=>{
+ let age=t-last[i]
+ if(age<0||age>.48||muted[i])return
+ let a=Math.sin(Math.PI*Math.min(age/.32,1))*Math.exp(-age*2)
+ let path=new Path2D();poly.forEach(([x,y])=>path.lineTo(x,y));path.closePath()
+ ctx.save();ctx.fillStyle='white';ctx.fill(path)
+ ctx.translate(x,y+3*a);ctx.rotate(amount*a);ctx.translate(-x,-y);ctx.clip(path);ctx.drawImage(art,0,0,1672,941);ctx.restore()
+ })
+}
+art.onload=()=>draw(ac?.currentTime||0)
+reduce.addEventListener('change',()=>{if(!running)draw(ac?.currentTime??0)})
+reset()
+art.src=source.match(/data:image\/png;base64,[\w+/=]+/)[0]</script></html>
