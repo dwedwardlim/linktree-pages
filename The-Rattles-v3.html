@@ -323,11 +323,13 @@ class Ensemble {
       this.reference=pulses[0]
       const reference = pulses.length ? pulses : this.players
       const bpm = median(reference.map(v=>v.bpm)) * (pulses.length ? 1 : speed)
-      const meter = reference.find(v=>v.meter)?.meter ?? 4
-      const duration = meter * 60 / bpm
+      const beatSeconds = 60 / bpm
+      const downbeat = at + 4 * beatSeconds
       this.roundEnd = Infinity
-      this.start(at + duration, at, speed)
-      return { kind: 'rest', round, at, duration, bpm, meter }
+      this.start(downbeat, at, speed)
+      this.delay(downbeat - this.begin)
+      this.begin = downbeat
+      return { kind: 'countIn', round, at, beatSeconds }
     }
 
     const { id, at } = player
@@ -369,9 +371,7 @@ function encodeMidi(events, origin, initialMutes, finish) {
   }
   for (const e of events.slice().sort((a,b)=>a.at-b.at)) {
     const time = tick(e.at), id = e.id
-    if (e.kind === 'rest') {
-      lanes.forEach((_,i)=>cut(i,time))
-    } else if (e.kind === 'mute') {
+    if (e.kind === 'mute') {
       silent[id] = e.muted
       if (e.muted) {
         cut(id,time)
@@ -385,8 +385,8 @@ function encodeMidi(events, origin, initialMutes, finish) {
       }
       for (const n of e.notes) {
         if (id === 2) {
-          const level = {K:100,S:90,H:e.step%2?50:66,T:82}[n]
-          add(2,{K:36,S:38,H:42,T:45}[n],.12,level*e.accent)
+          const level = {K:100,S:90,H:e.step%2?50:66,T:82,stick:86}[n]
+          add(2,{K:36,S:38,H:42,T:45,stick:37}[n],.12,level*e.accent)
         } else add(id,n,e.duration*[2.2,2.7,0,2][id],96*e.accent)
       }
       if (e.drumPitch != null) add(4,e.drumPitch,.19,42)
@@ -453,13 +453,23 @@ function setup(){
  }
  return [key,b]
  })))
+ if (!buffers[2].stick) {
+   const stick = ac.createBuffer(1, Math.ceil(ac.sampleRate * .045), ac.sampleRate)
+   const samples = stick.getChannelData(0)
+   for (let i = 0; i < samples.length; i++) {
+     const t = i / ac.sampleRate
+     const wood = .65 * Math.sin(2 * Math.PI * 1940 * t) + .35 * Math.sin(2 * Math.PI * 2890 * t)
+     samples[i] = wood * Math.exp(-145 * t) + .28 * (Math.random()*2-1) * Math.exp(-670*t)
+   }
+   buffers[2].stick = stick
+ }
 }
 function play(i,n,t,step,dt,accent){
  const samples=buffers[i],root=i===2?n:Object.keys(samples).reduce((a,b)=>Math.abs(n-a)<=Math.abs(n-b)?a:b)
  const src=ac.createBufferSource(),g=ac.createGain()
  src.buffer=samples[root]
  src.playbackRate.value=i===2?1+(Math.random()-.5)*.016:2**((n-root)/12)
- const vol=[.39,.11,{K:.57,S:.41,H:step%2?.13:.22,T:.36}[n],.28][i]
+ const vol=[.39,.11,{K:.57,S:.41,H:step%2?.13:.22,T:.36,stick:.48}[n],.28][i]
  g.gain.setValueAtTime(vol*accent,t)
  if(i!==2){
  const hold=dt*[2.2,2.7,0,2][i]
@@ -525,9 +535,9 @@ function showMeter(track, length) {
 }
 
 function showEvent(event) {
-  if (event.kind === 'rest') {
-    last.fill(-10)
-    tracks.forEach(clearCursor)
+  if (event.kind === 'stick') {
+    if (event.step === 0) tracks.forEach(clearCursor)
+    last[2] = event.at
     return
   }
   const track = tracks[event.id]
@@ -619,11 +629,14 @@ async function toggle() {
   tick()
 }
 
-function dampDuringRest(start, duration) {
-  const restart = start + duration
-  bus.gain.setValueAtTime(mixLevel, Math.max(ac.currentTime, start - .04))
-  bus.gain.linearRampToValueAtTime(0, start)
-  bus.gain.setValueAtTime(mixLevel, restart)
+function scheduleCountIn({at, beatSeconds}) {
+  for (let beat = 0; beat < 3; beat++) {
+    const time = at + beat * beatSeconds
+    const hit = {kind:'stick', id:2, at:time, step:beat, notes:['stick'], accent:1}
+    play(2, 'stick', time, beat, beatSeconds, hit.accent)
+    takeEvents.push(hit)
+    queue.push(hit)
+  }
 }
 
 function playDrumTone(note, at) {
@@ -646,13 +659,16 @@ function tick() {
   while (ensemble.nextTime < time + .11) {
     const event = ensemble.advance(speed, muted)
     if (event.kind === 'finish') { end = event.at + 1.4; break }
-    if (event.kind === 'rest') dampDuringRest(event.at, event.duration)
+    if (event.kind === 'countIn') {
+      scheduleCountIn(event)
+      continue
+    }
     if (event.kind === 'step') {
       const { id, at, step, duration, drumPitch } = event
       event.notes.forEach(note => play(id, note, at, step, duration,event.accent))
       if (drumPitch != null) playDrumTone(drumPitch, at)
     }
-    if (event.kind === 'rest' || event.notes?.length) takeEvents.push(event)
+    if (event.notes?.length) takeEvents.push(event)
     queue.push(event)
   }
   while (queue.length && queue[0].at <= time) showEvent(queue.shift())
