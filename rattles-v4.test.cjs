@@ -1,0 +1,82 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const html = fs.readFileSync(process.argv[2] ?? path.join(__dirname, 'The-Rattles-v4.html'), 'utf8');
+const core = html.split('<script type="module">')[1].split('const midi =')[0];
+const load = new Function('Math', `${core}\nreturn { Ensemble, createPlayers, rhythmTests, encodeMidi };`);
+
+function engine(seed) {
+  let state = seed;
+  const random = Object.create(Math);
+  random.random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  return load(random);
+}
+
+let minBars = Infinity;
+let maxBars = 0;
+for (let seed = 1; seed <= 24; seed++) {
+  const { Ensemble, createPlayers, rhythmTests, encodeMidi } = engine(seed);
+  if (seed === 1) assert(rhythmTests().every(test => test.pass));
+  const speed = [.75, 1, 1.35][seed % 3];
+  const muted = seed === 24 ? [true, true, true, true] : seed % 7 === 0 ? [false, false, false, true] : [];
+  const players = createPlayers();
+  assert.equal(new Set(players.map(voice => voice.bpm)).size, 4);
+  const band = new Ensemble(players);
+  band.start(1, speed);
+  const events = [];
+  while (Number.isFinite(band.nextTime)) {
+    assert(events.length < 5000, 'the song reaches a cadence');
+    const event = band.advance(speed, muted);
+    assert(event.at >= (events.at(-1)?.at ?? 1) - 1e-7, 'events stay chronological');
+    events.push(event);
+  }
+  const countIns = events.filter(event => event.kind === 'countIn');
+  assert.equal(countIns.length, 1, 'there is exactly one count-in');
+  assert.equal(events[0], countIns[0], 'the count-in is before the song');
+  assert(!events.some(event => event.kind === 'idle'), 'musicians do not stop to wait between phrases');
+  const steps = events.filter(event => event.kind === 'step');
+  const sounding = steps.filter(event => event.notes.length);
+  assert(Math.abs(steps[0].at - 1 - 4 * countIns[0].beatSeconds) < 1e-7);
+  assert.equal(new Set(steps.map(event => event.round)).size, 4);
+  assert(Math.max(...steps.map(event => event.bar)) > 4, 'bar numbers continue through the song');
+  for (let i = 1; i < steps.length; i++) assert(steps[i].at - steps[i-1].at < .36, 'the rhythm grid never waits for a new take');
+  let previousForm = 0;
+  for (const event of events.filter(step => step.kind === 'form' || step.kind === 'cadence')) {
+    if (event.round === previousForm) continue;
+    const before = sounding.findLast(note => note.at < event.at - 1e-7);
+    const after = sounding.find(note => note.at >= event.at - 1e-7);
+    assert(after.at - before.at < 1.3 * countIns[0].beatSeconds, 'musical transitions do not insert a silent count');
+    previousForm = event.round;
+  }
+  const opened = sounding.filter(event => event.id === 3 && event.round === 0).slice(0, 4);
+  const recalled = sounding.filter(event => event.id === 3 && event.motifIndex != null);
+  assert(opened.length >= 3 && recalled.length >= 3 && recalled.length <= 4, 'guitar plays and recalls its opening motif');
+  assert.deepEqual(recalled.map(event => event.motifSource), opened.slice(0, recalled.length).map(event => event.notes[0]));
+  assert(recalled.every(event => event.round === 3 && event.at > opened.at(-1).at));
+
+  const cadence = events.filter(event => event.kind === 'cadence');
+  assert.equal(cadence.length, 1, 'the band chooses one final cadence');
+  const ending = sounding.filter(event => event.cadence != null);
+  assert.equal(new Set(ending.filter(event => event.cadence === 'dominant').map(event => event.id)).size, 4);
+  const tonic = ending.filter(event => event.cadence === 'tonic');
+  assert.equal(new Set(tonic.map(event => event.id)).size, 4);
+  assert.equal(new Set(tonic.map(event => event.at)).size, 1, 'the band lands the tonic together');
+  const firstDominant = ending.find(event => event.cadence === 'dominant');
+  const chordRoot = event => event.plan.chord.notes[0];
+  assert.equal((chordRoot(firstDominant) - chordRoot(tonic[0]) + 12) % 12, 7);
+  assert.equal(events.at(-1).kind, 'finish');
+  assert.equal(sounding.at(-1).at, tonic[0].at);
+  assert(events.at(-1).at > tonic[0].at);
+  assert.equal(band.history.length > 0, seed !== 24);
+
+  const recorded = [0, 1, 2].map(step => ({kind:'stick', id:2, step, at: 1 + step * countIns[0].beatSeconds, notes:['stick'], accent:1})).concat(sounding);
+  const midi = Buffer.from(encodeMidi(recorded, 1, muted, events.at(-1).at));
+  assert.equal(midi.toString('ascii', 0, 4), 'MThd');
+  assert.equal(midi.readUInt16BE(10), 5, 'one timing track plus four instruments');
+  assert(midi.length > (seed === 24 ? 80 : 500));
+  minBars = Math.min(minBars, cadence[0].formBars);
+  maxBars = Math.max(maxBars, cadence[0].formBars);
+}
+assert(maxBars > minBars, 'the cadence time depends on the unfolding performance');
+console.log(`24 ver4 performances passed, with the cadence chosen after ${minBars}–${maxBars} form bars.`);
