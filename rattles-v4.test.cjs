@@ -13,6 +13,31 @@ function engine(seed) {
   return load(random);
 }
 
+const pitchClass = note => (note % 12 + 12) % 12;
+
+function bassMeasure(piano, kickSlot) {
+  const { Ensemble, createPlayers } = engine(7);
+  const players = createPlayers();
+  const [bass, ...otherPlayers] = players;
+  const band = new Ensemble(players);
+  band.section = 1;
+  const at = band.anchor = 10;
+  band.pulseBpm = bass.bpm;
+  band.meter = bass.meter;
+  const duration = 15 / bass.bpm;
+  const length = bass.meter * 4;
+  if (kickSlot != null) band.rememberAttack(2, at + (kickSlot - length) * duration, ['K'], 1, duration, []);
+  band.rememberAttack(1, at - 4 * duration, piano, 1, duration, []);
+  Object.assign(bass, { at, bar: 0, step: 0 });
+  for (const player of otherPlayers) player.at = Infinity;
+  return Array.from({ length }, () => band.advance(1, [])).filter(event => event.notes.length);
+}
+
+const overC = bassMeasure([60, 63, 67, 70]);
+const overG = bassMeasure([55, 58, 62, 65], overC[1].step + 1);
+assert.deepEqual([overC, overG].map(events => pitchClass(events[0].notes[0])), [0, 7], 'the bass anchors the riff to the piano chord it heard');
+assert.equal(overG[1].step, overC[1].step + 1, 'the bass can move a riff note toward a nearby kick');
+
 let minBars = Infinity;
 let maxBars = 0;
 const phraseCounts = new Set();
@@ -85,6 +110,16 @@ for (let seed = 1; seed <= 24; seed++) {
       assert(Math.abs(next.at - event.at - event.duration) < 1e-7, 'the next attack comes one sixteenth later');
     }
   }
+
+  const bass = sounding.filter(event => event.id === 0 && event.cadence == null);
+  const bassBar = bar => bass.filter(event => event.bar === bar);
+  const contour = bar => bassBar(bar).map(event => event.plan.chord.notes.indexOf(pitchClass(event.notes[0])));
+  assert(new Set(contour(0)).size >= 3, 'the opening bass riff uses multiple chord tones');
+  assert(contour(0).every(degree => degree >= 0), 'the opening riff supports the chord');
+  assert.deepEqual(contour(1), contour(0), 'the bass repeats its contour against the next chord');
+  assert.deepEqual(bassBar(1).map(event => event.step), bassBar(0).map(event => event.step), 'the opening bass riff repeats its rhythm');
+  assert(bass.some(event => event.round === 2 && event.step !== 0 && pitchClass(event.notes[0]) !== event.plan.chord.notes[0]),
+    'the developed bass line keeps playing a riff');
 
   const pianoOpening = steps.filter(event => event.id === 1 && event.round === 0 && event.step === 0);
   assert(pianoOpening.length >= 2);
