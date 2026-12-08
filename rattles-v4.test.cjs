@@ -15,6 +15,7 @@ function engine(seed) {
 
 let minBars = Infinity;
 let maxBars = 0;
+const phraseCounts = new Set();
 for (let seed = 1; seed <= 24; seed++) {
   const { Ensemble, createPlayers, rhythmTests, encodeMidi } = engine(seed);
   if (seed === 1) assert(rhythmTests().every(test => test.pass));
@@ -49,12 +50,16 @@ for (let seed = 1; seed <= 24; seed++) {
     assert(after.at - before.at < 1.3 * countIns[0].beatSeconds, 'musical transitions do not insert a silent count');
     previousForm = event.round;
   }
-  const opened = sounding.filter(event => event.id === 3 && event.round === 0).slice(0, 4);
+  const opened = sounding.filter(event => event.id === 3 && event.round === 0 && event.loopIndex == null);
+  phraseCounts.add(opened.length);
+  assert(opened.length >= 10 && opened.length <= 18, 'the initial melody can play a longer, variable phrase');
+  assert.deepEqual([...new Set(opened.map(event => event.bar))], [0, 1], 'the original phrase spans two measures');
   const recalled = sounding.filter(event => event.id === 3 && event.motifIndex != null);
-  assert(opened.length >= 3 && recalled.length >= 3 && recalled.length <= 4, 'guitar plays and recalls its opening motif');
-  const openingRepeat = sounding.filter(event => event.id === 3 && event.round === 0 && event.loopIndex != null).slice(0, 4);
+  assert.equal(recalled.length, opened.length, 'the band recalls the entire first phrase before the cadence');
+  const openingRepeat = sounding.filter(event => event.id === 3 && event.round === 0 && event.loopIndex != null).slice(0, opened.length);
   assert.deepEqual(openingRepeat.map(event => event.notes[0]), opened.map(event => event.notes[0]), 'guitar repeats its original pitches before adapting');
   assert.deepEqual(openingRepeat.map(event => event.step), opened.map(event => event.step), 'the first loop repeats the opening rhythm');
+  assert.deepEqual(openingRepeat.map(event => event.bar - 2), opened.map(event => event.bar), 'the first loop preserves the two-bar structure');
   const adapting = sounding.filter(event => event.id === 3 && event.round > 0 && event.round < 3 && event.loopIndex != null);
   assert(adapting.length >= 8, 'guitar keeps looping across the middle of the song');
   for (const event of adapting) {
@@ -64,7 +69,7 @@ for (let seed = 1; seed <= 24; seed++) {
   if (!muted.every(Boolean) || !muted.length) {
     assert(adapting.some(event => event.notes[0] !== event.motifSource), 'the loop responds to audible harmony');
   }
-  assert.deepEqual(recalled.map(event => event.motifSource), opened.slice(0, recalled.length).map(event => event.notes[0]));
+  assert.deepEqual(recalled.map(event => event.motifSource), opened.map(event => event.notes[0]));
   assert(recalled.every(event => event.round === 3 && event.at > opened.at(-1).at));
 
   const pianoOpening = steps.filter(event => event.id === 1 && event.round === 0 && event.step === 0);
@@ -101,4 +106,5 @@ for (let seed = 1; seed <= 24; seed++) {
   maxBars = Math.max(maxBars, cadence[0].formBars);
 }
 assert(maxBars > minBars, 'the cadence time depends on the unfolding performance');
-console.log(`24 ver4 performances passed: repeated guitar motif, pitch adaptation, evolving piano loop, and cadence after ${minBars}–${maxBars} form bars.`);
+assert(phraseCounts.size >= 3, 'the guitar chooses different note counts between songs');
+console.log(`24 ver4 performances passed: ${Math.min(...phraseCounts)}–${Math.max(...phraseCounts)} opening notes, complete repeats and recalls, and cadence after ${minBars}–${maxBars} form bars.`);

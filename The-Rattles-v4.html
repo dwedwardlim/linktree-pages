@@ -242,7 +242,9 @@ function decideHit(p,plan,step,history,at,dt){
   } else if (plan.seedSlots?.includes(step)) {
     const pool=h.shared, last=p.lead??72
     const target=Math.max(67,Math.min(77,last))
-    const preferred=h.best.notes[p.motif[plan.seedSlots.indexOf(step)]]
+    const index = plan.seedSlots.indexOf(step)
+    const degree = p.motif[(index + p.bar + Math.floor(index / p.motif.length)) % p.motif.length]
+    const preferred = h.best.notes[degree]
     const cost=n=>Math.abs(n-target)-(pc(n)===preferred?4:0)+(n===last&&!reply?3:0)
     p.lead=pool.map(n=>near(target,n)).sort((a,b)=>cost(a)-cost(b))[0]
     notes=[p.lead]
@@ -258,6 +260,7 @@ const opening = 0
 const settling = 1
 const developing = 2
 const returning = 3
+const guitarPhraseBars = 2
 
 function clamp(value, low, high) {
   return Math.max(low, Math.min(high, value))
@@ -270,8 +273,14 @@ function placeMotif(motif, length) {
   return motif.map((entry, i) => {
     slot = Math.max(slot + 1, Math.round((entry.slot - motif[0].slot) * scale))
     slot = Math.min(slot, length - (motif.length - i))
-    return { slot, source: entry.note }
+    return { slot, source: entry.note, index: entry.index }
   })
+}
+
+function openingGuitarSlots(length) {
+  const count = pick([5, 6, 7, 8, 9])
+  const slots = shuffle(range(length - 1).map(slot => slot + 1)).slice(0, count - 1)
+  return [0, ...slots.sort((a, b) => a - b)]
 }
 
 function openingComp(player, length) {
@@ -302,8 +311,8 @@ function learnComp(heard, key, meter, beat, downbeat) {
   return { slots, degrees: [0, alternatives.reduce((a, b) => support(a) >= support(b) ? a : b)], index: 0 }
 }
 
-function fitLoopNote(player, plan, index, history, at, duration) {
-  const { source } = plan.motif[index]
+function fitLoopNote(player, plan, motifSlot, history, at, duration) {
+  const { source, index } = plan.motif[motifSlot]
   if (plan.round === opening) return { note: source, tones: [pc(source)] }
 
   const beat = duration * beatsToSteps
@@ -312,7 +321,7 @@ function fitLoopNote(player, plan, index, history, at, duration) {
   const piano = heard.find(event => event.id === 1 && event.pitches.length >= 2 && event.age < 1.6 * beat)
   const tones = piano ? [...new Set(piano.pitches.map(pc))] : estimate.shared
   const remembered = player.loopNotes?.[index] ?? source
-  const previousSource = plan.motif[index - 1]?.source
+  const previousSource = plan.motif[motifSlot - 1]?.source
   const direction = previousSource == null ? 0 : Math.sign(source - previousSource)
   const cost = note => Math.abs(note - source) + .28 * Math.abs(note - remembered)
     + (direction && player.lead != null && Math.sign(note - player.lead) === -direction ? .8 : 0)
@@ -345,6 +354,7 @@ class Ensemble {
     this.finished = false
     this.formAt = Infinity
     this.motif = []
+    this.guitarLoopBar = 0
     this.openingLoopAt = Infinity
     this.openingPianoAt = Infinity
     this.motifReturnedAt = Infinity
@@ -363,7 +373,6 @@ class Ensemble {
       player.at = this.songStart
       player.bar = 0
       player.step = 0
-      player.position = 0
       player.plan = null
     }
   }
@@ -479,11 +488,16 @@ class Ensemble {
     if (this.section === returning) degree = 0
     const plan = { meter: player.meter, bpm: player.bpm, steps: Array(length), chord: chord(key, degree), stretch, round: this.section, comp }
     if (player.id === 3) {
-      if (this.motif.length === 4) plan.motif = placeMotif(this.motif, length)
-      else plan.seedSlots = pick([[0, 2, 5, 9], [0, 3, 6, 10], [0, 2, 7, 10]])
-      if (this.section === returning && !this.returnPlanned) {
-        plan.reprise = true
-        this.returnPlanned = true
+      if (player.bar < guitarPhraseBars) plan.seedSlots = openingGuitarSlots(length)
+      else {
+        if (this.section === returning && !this.returnPlanned) {
+          this.guitarLoopBar = 0
+          this.returnPlanned = true
+        }
+        const repeatBar = this.guitarLoopBar++
+        plan.phraseBar = repeatBar % guitarPhraseBars
+        plan.reprise = this.section === returning && repeatBar < guitarPhraseBars
+        plan.motif = placeMotif(this.motif.filter(entry => entry.bar === plan.phraseBar), length)
       }
     }
     return plan
@@ -535,14 +549,14 @@ class Ensemble {
     player.plan ??= this.nextMeasure(player, at, speed)
     const { bar, plan } = player
     const step = player.step++
-    const position = player.position++
     const duration = 15 * plan.stretch / (plan.bpm * speed)
-    const motifIndex = plan.motif?.findIndex(entry => entry.slot === step) ?? -1
+    const motifSlot = plan.motif?.findIndex(entry => entry.slot === step) ?? -1
+    const motifEntry = plan.motif?.[motifSlot]
     let notes, drumPitch, loopTones
     if (plan.motif) {
       notes = []
-      if (motifIndex >= 0) {
-        const hit = fitLoopNote(player, plan, motifIndex, this.history, at, duration)
+      if (motifEntry) {
+        const hit = fitLoopNote(player, plan, motifSlot, this.history, at, duration)
         notes = [hit.note]
         loopTones = hit.tones
         player.lastAttack = at
@@ -551,11 +565,11 @@ class Ensemble {
     } else ({ notes, drumPitch } = decideHit(player, plan, step, this.history, at, duration))
     const accent = (.96 + .08 * Math.random()) * (step === 0 ? 1.18 : step % 4 === 0 ? .81 : step % 2 ? .36 : .49)
     if (plan.seedSlots && notes.length) {
-      this.motif.push({ slot: position, note: notes[0] })
+      this.motif.push({ bar, slot: step, note: notes[0], index: this.motif.length })
     }
     if (id === 1 && plan.round === opening && bar === 1 && step === plan.comp.at(-1) && notes.length) this.openingPianoAt = at
     if (id === 1 && plan.round === developing && notes.length && plan.chord.notes[0] !== this.home) this.usedDevelopment = true
-    if (plan.motif && motifIndex === plan.motif.length - 1) {
+    if (plan.phraseBar === guitarPhraseBars - 1 && motifSlot === plan.motif.length - 1) {
       if (plan.round === opening) this.openingLoopAt = Math.min(this.openingLoopAt, at)
       if (plan.reprise) this.motifReturnedAt = at
     }
@@ -563,9 +577,9 @@ class Ensemble {
     player.at += duration
     return { kind: 'step', id, at, round: plan.round, bar, step, accent, notes, drumPitch, duration, plan,
       harmony: player.current?.label ?? plan.chord.label,
-      loopIndex: motifIndex >= 0 ? motifIndex : null, loopTones,
-      motifIndex: plan.reprise && motifIndex >= 0 ? motifIndex : null,
-      motifSource: motifIndex >= 0 ? plan.motif[motifIndex].source : null }
+      loopIndex: motifEntry?.index ?? null, loopTones,
+      motifIndex: plan.reprise ? motifEntry?.index ?? null : null,
+      motifSource: motifEntry?.source ?? null }
   }
 }
 
