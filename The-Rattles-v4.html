@@ -279,8 +279,11 @@ function placeMotif(motif, length) {
 
 function openingGuitarSlots(length) {
   const count = pick([5, 6, 7, 8, 9])
-  const slots = shuffle(range(length - 1).map(slot => slot + 1)).slice(0, count - 1)
-  return [0, ...slots.sort((a, b) => a - b)]
+  const runLength = pick([3, 4])
+  const runStart = pick(range(length - runLength + 1))
+  const slots = new Set([0, ...range(runLength).map(offset => runStart + offset)])
+  const otherSlots = shuffle(range(length).filter(slot => !slots.has(slot)))
+  return [...slots, ...otherSlots.slice(0, count - slots.size)].sort((a, b) => a - b)
 }
 
 function openingComp(player, length) {
@@ -518,9 +521,9 @@ class Ensemble {
       step, duration, accent, notes, harmony: plan.chord.label, plan, cadence }
   }
 
-  rememberAttack(id, at, notes, accent, duration, muted) {
+  rememberAttack(id, at, notes, accent, duration, muted, hold) {
     if (!notes.length || muted[id]) return
-    this.history.push({ id, at, hold: duration * [2.2, 2.7, 1, 2][id], accent, pitches: id === 2 ? [] : notes,
+    this.history.push({ id, at, hold: hold ?? duration * [2.2, 2.7, 1, 2][id], accent, pitches: id === 2 ? [] : notes,
       drum: id === 2 ? notes[0] : null, kick: id === 2 && notes.includes('K') })
   }
 
@@ -573,9 +576,11 @@ class Ensemble {
       if (plan.round === opening) this.openingLoopAt = Math.min(this.openingLoopAt, at)
       if (plan.reprise) this.motifReturnedAt = at
     }
-    this.rememberAttack(id, at, notes, accent, duration, muted)
+    const nextGuitarSlot = plan.seedSlots?.find(slot => slot > step) ?? plan.motif?.[motifSlot + 1]?.slot
+    const hold = id === 3 && notes.length && nextGuitarSlot === step + 1 ? duration : undefined
+    this.rememberAttack(id, at, notes, accent, duration, muted, hold)
     player.at += duration
-    return { kind: 'step', id, at, round: plan.round, bar, step, accent, notes, drumPitch, duration, plan,
+    return { kind: 'step', id, at, round: plan.round, bar, step, accent, notes, drumPitch, duration, hold, plan,
       harmony: player.current?.label ?? plan.chord.label,
       loopIndex: motifEntry?.index ?? null, loopTones,
       motifIndex: plan.reprise ? motifEntry?.index ?? null : null,
@@ -611,7 +616,7 @@ function encodeMidi(events, origin, initialMutes, finish) {
         if (id === 2) {
           const level = {K:100,S:90,H:e.step%2?50:66,T:82,stick:86}[n]
           add(2,{K:36,S:38,H:42,T:45,stick:37}[n],.12,level*e.accent)
-        } else add(id,n,e.duration*[2.2,2.7,0,2][id],96*e.accent)
+        } else add(id,n,e.hold ?? e.duration*[2.2,2.7,0,2][id],96*e.accent)
       }
       if (e.drumPitch != null) add(4,e.drumPitch,.19,42)
     }
@@ -687,7 +692,7 @@ function setup(){
    buffers[2].stick = stick
  }
 }
-function play(i,n,t,step,dt,accent){
+function play(i,n,t,step,dt,accent,noteHold){
  const samples=buffers[i],root=i===2?n:Object.keys(samples).reduce((a,b)=>Math.abs(n-a)<=Math.abs(n-b)?a:b)
  const src=ac.createBufferSource(),g=ac.createGain()
  src.buffer=samples[root]
@@ -695,11 +700,12 @@ function play(i,n,t,step,dt,accent){
  const vol=[.39,.11,{K:.57,S:.41,H:step%2?.13:.22,T:.36,stick:.48}[n],.28][i]
  g.gain.setValueAtTime(vol*accent,t)
  if(i!==2){
- const hold=dt*[2.2,2.7,0,2][i]
- g.gain.setTargetAtTime(0,t+hold,i===1?.16:.09)
+ const hold = noteHold ?? dt * [2.2,2.7,0,2][i]
+ const release = noteHold != null ? Math.min(.025, dt * .1) : i === 1 ? .16 : .09
+ g.gain.setTargetAtTime(0,t+hold,release)
  if(i!==1){
  if(voices[i]){voices[i].cancelScheduledValues(t);voices[i].setTargetAtTime(0,t,.022)}
- voices[i]=g.gain
+ voices[i] = noteHold == null ? g.gain : null
  }
  }
  src.connect(g).connect(channels[i]);src.start(t)
@@ -873,7 +879,7 @@ function tick() {
     }
     if (event.kind === 'step') {
       const { id, at, step, duration, drumPitch } = event
-      event.notes.forEach(note => play(id, note, at, step, duration,event.accent))
+      event.notes.forEach(note => play(id, note, at, step, duration, event.accent, event.hold))
       if (drumPitch != null) playDrumTone(drumPitch, at)
     }
     if (event.notes?.length) songEvents.push(event)

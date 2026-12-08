@@ -54,6 +54,11 @@ for (let seed = 1; seed <= 24; seed++) {
   phraseCounts.add(opened.length);
   assert(opened.length >= 10 && opened.length <= 18, 'the initial melody can play a longer, variable phrase');
   assert.deepEqual([...new Set(opened.map(event => event.bar))], [0, 1], 'the original phrase spans two measures');
+  for (const bar of [0, 1]) {
+    const notes = opened.filter(event => event.bar === bar);
+    assert(notes.some((event, i) => notes[i + 1]?.step === event.step + 1 && notes[i + 2]?.step === event.step + 2),
+      'each opening measure includes a short sixteenth-note run');
+  }
   const recalled = sounding.filter(event => event.id === 3 && event.motifIndex != null);
   assert.equal(recalled.length, opened.length, 'the band recalls the entire first phrase before the cadence');
   const openingRepeat = sounding.filter(event => event.id === 3 && event.round === 0 && event.loopIndex != null).slice(0, opened.length);
@@ -71,6 +76,15 @@ for (let seed = 1; seed <= 24; seed++) {
   }
   assert.deepEqual(recalled.map(event => event.motifSource), opened.map(event => event.notes[0]));
   assert(recalled.every(event => event.round === 3 && event.at > opened.at(-1).at));
+  for (const phrase of [opened, openingRepeat, adapting, recalled]) {
+    const leadIns = phrase.filter((event, i) => phrase[i + 1]?.bar === event.bar && phrase[i + 1].step === event.step + 1);
+    assert(leadIns.length > 0, 'sixteenth-note runs persist through the form');
+    for (const event of leadIns) {
+      const next = phrase[phrase.indexOf(event) + 1];
+      assert.equal(event.hold, event.duration, 'a quick guitar note sustains for one sixteenth');
+      assert(Math.abs(next.at - event.at - event.duration) < 1e-7, 'the next attack comes one sixteenth later');
+    }
+  }
 
   const pianoOpening = steps.filter(event => event.id === 1 && event.round === 0 && event.step === 0);
   assert(pianoOpening.length >= 2);
@@ -102,6 +116,12 @@ for (let seed = 1; seed <= 24; seed++) {
   assert.equal(midi.toString('ascii', 0, 4), 'MThd');
   assert.equal(midi.readUInt16BE(10), 5, 'one timing track plus four instruments');
   assert(midi.length > (seed === 24 ? 80 : 500));
+  if (seed === 1) {
+    const shortNote = { id: 3, at: 1, notes: [64], duration: .125, hold: .125, accent: 1 };
+    const solo = Buffer.from(encodeMidi([shortNote], 1, [], 2));
+    assert(solo.includes(Buffer.from([0, 0x92, 64, 96, 0x81, 0x70, 0x82, 64, 0])),
+      'MIDI releases the guitar after exactly 240 ticks at 960 PPQ and 120 BPM');
+  }
   minBars = Math.min(minBars, cadence[0].formBars);
   maxBars = Math.max(maxBars, cadence[0].formBars);
 }
