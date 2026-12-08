@@ -20,7 +20,7 @@ function bassMeasure(piano, kickSlot) {
   const players = createPlayers();
   const [bass, ...otherPlayers] = players;
   const band = new Ensemble(players);
-  band.section = 1;
+  band.section = 2;
   const at = band.anchor = 10;
   band.pulseBpm = bass.bpm;
   band.meter = bass.meter;
@@ -41,6 +41,7 @@ assert.equal(overG[1].step, overC[1].step + 1, 'the bass can move a riff note to
 let minBars = Infinity;
 let maxBars = 0;
 const phraseCounts = new Set();
+const bassCounts = new Set();
 for (let seed = 1; seed <= 24; seed++) {
   const { Ensemble, createPlayers, rhythmTests, encodeMidi } = engine(seed);
   if (seed === 1) assert(rhythmTests().every(test => test.pass));
@@ -113,6 +114,7 @@ for (let seed = 1; seed <= 24; seed++) {
 
   const bass = sounding.filter(event => event.id === 0 && event.cadence == null);
   const bassBar = bar => bass.filter(event => event.bar === bar);
+  bassCounts.add(bassBar(0).length);
   const contour = bar => bassBar(bar).map(event => event.plan.chord.notes.indexOf(pitchClass(event.notes[0])));
   assert(new Set(contour(0)).size >= 3, 'the opening bass riff uses multiple chord tones');
   assert(contour(0).every(degree => degree >= 0), 'the opening riff supports the chord');
@@ -120,6 +122,22 @@ for (let seed = 1; seed <= 24; seed++) {
   assert.deepEqual(bassBar(1).map(event => event.step), bassBar(0).map(event => event.step), 'the opening bass riff repeats its rhythm');
   assert(bass.some(event => event.round === 2 && event.step !== 0 && pitchClass(event.notes[0]) !== event.plan.chord.notes[0]),
     'the developed bass line keeps playing a riff');
+  for (const id of [0, 2]) {
+    const hits = sounding.filter(event => event.id === id && event.cadence == null);
+    const shuffleStart = hits.find(event => event.round === 1 && event.step === 0);
+    const offbeat = hits.find(event => event.bar === shuffleStart.bar && event.step === 2);
+    const nextBeat = hits.find(event => event.bar === shuffleStart.bar && event.step === 4);
+    assert(offbeat && nextBeat, `${id} plays the shuffle subdivision`);
+    const long = offbeat.at - shuffleStart.at;
+    const short = nextBeat.at - offbeat.at;
+    assert(Math.abs(long - 2 * short) < 1e-7, `${id} plays a real 2:1 shuffle in time`);
+    assert(hits.some((event, i) => {
+      const next = hits[i + 1];
+      return next?.bar === event.bar && next.step === event.step + 1 &&
+        Math.abs(next.at - event.at - event.duration) < 1e-7 &&
+        (id === 0 ? event.hold === event.duration : event.notes.includes('H') && next.notes.includes('H'));
+    }), `${id} plays straight sixteenth notes`);
+  }
 
   const pianoOpening = steps.filter(event => event.id === 1 && event.round === 0 && event.step === 0);
   assert(pianoOpening.length >= 2);
@@ -162,4 +180,5 @@ for (let seed = 1; seed <= 24; seed++) {
 }
 assert(maxBars > minBars, 'the cadence time depends on the unfolding performance');
 assert(phraseCounts.size >= 3, 'the guitar chooses different note counts between songs');
+assert(Math.min(...bassCounts) < 4 && Math.max(...bassCounts) > 4, 'bass riffs vary in length around four notes');
 console.log(`24 ver4 performances passed: ${Math.min(...phraseCounts)}–${Math.max(...phraseCounts)} opening notes, complete repeats and recalls, and cadence after ${minBars}–${maxBars} form bars.`);

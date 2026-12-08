@@ -213,6 +213,7 @@ function decideHit(p,plan,step,history,at,dt){
   const h=harmony(heard,p.current??plan.chord,beat)
   let notes=[]
   if(id===2){
+    if (plan.shuffle && step % 2 === 1) return { notes, drumPitch: null }
     const changed=p.current && h.confidence>.09 && h.best.label!==p.current.label
     if(step===6 && p.bar>=2)notes=busy?[]:['H']
     else if(step===0 || expected || (step===6 && p.bar<2) ||
@@ -220,6 +221,9 @@ function decideHit(p,plan,step,history,at,dt){
     else if(step%8===4)notes=['S','H']
     else if(changed && !busy && space)notes=['T']
     else if(step%4===0 || (!busy && step%2===0))notes=['H']
+    const sixteenthFill = !plan.shuffle && p.bar % 2 === 1 && step >= L - 4
+    const shuffleHat = plan.shuffle && step % 4 === 2
+    if ((sixteenthFill || shuffleHat) && !notes.includes('H')) notes.push('H')
   } else if(id===1){
     if (plan.comp.includes(step)) {
       const c = plan.chord
@@ -333,11 +337,11 @@ function fitLoopNote(player, plan, motifSlot, history, at, duration) {
 
 function planBassRiff(player, plan, history, at, speed) {
   player.riff ??= {
-    offbeat: pick([2, 3, 5]),
-    pickup: pick([1, 2, 3]),
-    degrees: pick([[0, 1, 2, 3], [0, 2, 1, 0], [0, 2, 3, 1], [0, 3, 1, 2]])
+    offbeat: pick([2, 3]),
+    variation: pick(range(4)),
+    degrees: pick([[0, 1, 2, 3], [0, 2, 1, 0], [0, 2, 3, 1], [0, 3, 1, 4]])
   }
-  const { offbeat, pickup, degrees } = player.riff
+  const { offbeat, variation, degrees } = player.riff
   const { length } = plan.steps
   let reply = offbeat
   if (plan.round !== opening) {
@@ -346,24 +350,41 @@ function planBassRiff(player, plan, history, at, speed) {
     const piano = heard.find(event => event.id === 1 && event.pitches.length >= 3 && event.age < length * step)
     if (piano && plan.round !== returning) plan.chord = harmony([piano], plan.chord, beatsToSteps * step).best
 
-    // Follow one nearby kick from the recent groove while keeping the other riff accents.
-    const kicks = heard.filter(event => event.kick).map(event => {
-      const slot = Math.round((event.at - at) / step)
-      return (slot % length + length) % length
-    })
-    reply = kicks.find(slot => Math.abs(slot - offbeat) <= 1) ?? offbeat
+    if (!plan.shuffle) {
+      // Follow one nearby kick while keeping the other riff accents.
+      const kicks = heard.filter(event => event.kick).map(event => {
+        const slot = Math.round((event.at - at) / step)
+        return (slot % length + length) % length
+      })
+      reply = kicks.find(slot => Math.abs(slot - offbeat) <= 1) ?? offbeat
+    }
+  }
+  const middle = Math.floor(plan.meter / 2) * beatsToSteps
+  let slots
+  if (plan.shuffle) {
+    const endings = [[], [length - 2], [middle + 2, length - 2], [middle + 2, length - 4, length - 2]]
+    slots = [0, 2, 4, ...endings[variation]]
+  } else {
+    const run = [middle + 1, middle + 2, middle + 3]
+    const endings = [[middle + 2], [middle + 1, length - 2], [...run, length - 2], [...run, length - 3, length - 2, length - 1]]
+    const pattern = plan.round === developing ? Math.max(2, variation) : variation
+    slots = [0, reply, ...endings[pattern]]
   }
   const [root, third, fifth, seventh] = plan.chord.notes
   const lowRoot = near(36, root)
-  const intervals = [0, pc(third - root), pc(fifth - root), pc(seventh - root) - 12]
-  const turnaround = plan.round === developing && player.bar % 2 === 1
-    ? (degrees[3] === 1 ? 2 : 1) : degrees[3]
+  const intervals = [0, pc(third - root), pc(fifth - root), pc(seventh - root) - 12, 12]
   const riff = []
-  riff[0] = lowRoot
-  riff[reply] = lowRoot + intervals[degrees[1]]
-  riff[Math.floor(length / 2) + 1] = lowRoot + intervals[degrees[2]]
-  riff[length - pickup] = lowRoot + intervals[turnaround]
+  slots.forEach((slot, i) => {
+    let degree = i === 0 ? degrees[0] : degrees[1 + (i - 1) % 3]
+    if (i === slots.length - 1 && plan.round === developing && player.bar % 2 === 1) degree = degree === 1 ? 2 : 1
+    riff[slot] = { note: lowRoot + intervals[degree], sixteenth: slots[i + 1] === slot + 1 }
+  })
   return riff
+}
+
+function shuffleOffset(slot) {
+  // Delay the offbeat eighth to two thirds of a beat, preserving the next beat.
+  return slot % beatsToSteps === 2 ? 2 / 3 : 0
 }
 
 function cadenceNotes(id, step, plan) {
@@ -519,7 +540,8 @@ class Ensemble {
       comp = loop.slots
     }
     if (this.section === returning) degree = 0
-    const plan = { meter: player.meter, bpm: player.bpm, steps: Array(length), chord: chord(key, degree), stretch, round: this.section, comp }
+    const shuffle = (player.id === 0 || player.id === 2) && (this.section === settling || this.section === returning)
+    const plan = { meter: player.meter, bpm: player.bpm, steps: Array(length), chord: chord(key, degree), stretch, round: this.section, comp, shuffle }
     if (player.id === 0) {
       plan.bassRiff = planBassRiff(player, plan, this.history, at, speed)
     } else if (player.id === 3) {
@@ -587,10 +609,10 @@ class Ensemble {
     const duration = 15 * plan.stretch / (plan.bpm * speed)
     const motifSlot = plan.motif?.findIndex(entry => entry.slot === step) ?? -1
     const motifEntry = plan.motif?.[motifSlot]
+    const bassHit = plan.bassRiff?.[step]
     let notes, drumPitch, loopTones
     if (plan.bassRiff) {
-      const note = plan.bassRiff[step]
-      notes = note == null ? [] : [note]
+      notes = bassHit ? [bassHit.note] : []
     } else if (plan.motif) {
       notes = []
       if (motifEntry) {
@@ -612,9 +634,11 @@ class Ensemble {
       if (plan.reprise) this.motifReturnedAt = at
     }
     const nextGuitarSlot = plan.seedSlots?.find(slot => slot > step) ?? plan.motif?.[motifSlot + 1]?.slot
-    const hold = id === 3 && notes.length && nextGuitarSlot === step + 1 ? duration : undefined
+    const quickGuitar = id === 3 && notes.length && nextGuitarSlot === step + 1
+    const hold = bassHit?.sixteenth || quickGuitar ? duration : undefined
     this.rememberAttack(id, at, notes, accent, duration, muted, hold)
-    player.at += duration
+    const swing = plan.shuffle ? shuffleOffset(step + 1) - shuffleOffset(step) : 0
+    player.at += duration * (1 + swing)
     return { kind: 'step', id, at, round: plan.round, bar, step, accent, notes, drumPitch, duration, hold, plan,
       harmony: player.current?.label ?? plan.chord.label,
       loopIndex: motifEntry?.index ?? null, loopTones,
