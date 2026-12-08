@@ -52,8 +52,30 @@ for (let seed = 1; seed <= 24; seed++) {
   const opened = sounding.filter(event => event.id === 3 && event.round === 0).slice(0, 4);
   const recalled = sounding.filter(event => event.id === 3 && event.motifIndex != null);
   assert(opened.length >= 3 && recalled.length >= 3 && recalled.length <= 4, 'guitar plays and recalls its opening motif');
+  const openingRepeat = sounding.filter(event => event.id === 3 && event.round === 0 && event.loopIndex != null).slice(0, 4);
+  assert.deepEqual(openingRepeat.map(event => event.notes[0]), opened.map(event => event.notes[0]), 'guitar repeats its original pitches before adapting');
+  assert.deepEqual(openingRepeat.map(event => event.step), opened.map(event => event.step), 'the first loop repeats the opening rhythm');
+  const adapting = sounding.filter(event => event.id === 3 && event.round > 0 && event.round < 3 && event.loopIndex != null);
+  assert(adapting.length >= 8, 'guitar keeps looping across the middle of the song');
+  for (const event of adapting) {
+    assert.equal(event.motifSource, opened[event.loopIndex].notes[0]);
+    assert(event.loopTones.includes((event.notes[0] % 12 + 12) % 12));
+  }
+  if (!muted.every(Boolean) || !muted.length) {
+    assert(adapting.some(event => event.notes[0] !== event.motifSource), 'the loop responds to audible harmony');
+  }
   assert.deepEqual(recalled.map(event => event.motifSource), opened.slice(0, recalled.length).map(event => event.notes[0]));
   assert(recalled.every(event => event.round === 3 && event.at > opened.at(-1).at));
+
+  const pianoOpening = steps.filter(event => event.id === 1 && event.round === 0 && event.step === 0);
+  assert(pianoOpening.length >= 2);
+  assert.notEqual(pianoOpening[0].plan.chord.label, pianoOpening[1].plan.chord.label, 'the first two piano chords differ');
+  assert.notDeepEqual(pianoOpening[0].plan.comp, pianoOpening[1].plan.comp, 'the first two piano measures have different rhythms');
+  const pianoLoops = steps.filter(event => event.id === 1 && event.round > 0 && event.round < 3 && event.step === 0);
+  assert(pianoLoops.length >= 4);
+  assert(pianoLoops.every(event => JSON.stringify(event.plan.comp) === JSON.stringify(pianoLoops[0].plan.comp)), 'a regular piano rhythm persists across the middle');
+  assert.notEqual(pianoLoops[0].plan.chord.label, pianoLoops[1].plan.chord.label);
+  assert.equal(pianoLoops[0].plan.chord.label, pianoLoops[2].plan.chord.label, 'the first two-bar harmony repeats');
 
   const cadence = events.filter(event => event.kind === 'cadence');
   assert.equal(cadence.length, 1, 'the band chooses one final cadence');
@@ -79,4 +101,4 @@ for (let seed = 1; seed <= 24; seed++) {
   maxBars = Math.max(maxBars, cadence[0].formBars);
 }
 assert(maxBars > minBars, 'the cadence time depends on the unfolding performance');
-console.log(`24 ver4 performances passed, with the cadence chosen after ${minBars}–${maxBars} form bars.`);
+console.log(`24 ver4 performances passed: repeated guitar motif, pitch adaptation, evolving piano loop, and cadence after ${minBars}–${maxBars} form bars.`);
