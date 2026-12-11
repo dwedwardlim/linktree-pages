@@ -4,6 +4,12 @@ const finishes = {
   travertine: { name: '트래버틴', pattern: /트래버틴|트라버틴|석회석|travertine/iu, palette: ['#c5bda6', '#ded6c2', '#a69e88'] },
   basalt: { name: '현무암', pattern: /현무암|basalt/iu, palette: ['#454745', '#686965', '#2c2e2b'] },
   concrete: { name: '콘크리트', pattern: /콘크리트|시멘트|concrete/iu, palette: ['#a6aaa5', '#c4c6c0', '#797d79'] },
+  herringboneWood: {
+    name: '해링본 목재',
+    pattern: /[해헤]링\s*본(?:\s*(?:목재|원목|마루))?|\bherring[-\s]?bone(?:\s+(?:wood|parquet))?\b/iu,
+    palette: ['#aa7b50', '#c99d70', '#70482d'],
+    roughness: .66,
+  },
   wood: { name: '목재', pattern: /목재|나무|원목|오크|참나무|마루|wood|oak/iu, palette: ['#9e7650', '#c39969', '#715233'] },
   marble: { name: '대리석', pattern: /대리석|마블|marble/iu, palette: ['#e4e3dd', '#fbfbf6', '#8b95a0'], roughness: .40 },
   granite: { name: '화강암', pattern: /화강암|granite/iu, palette: ['#858480', '#bcbcba', '#41413f'] },
@@ -88,6 +94,7 @@ export function finishAppearance(value) {
   let style = family?.[1] ?? finishes[known]?.style ?? known ?? 'mineral';
   if (style === 'resin' && known === 'tile') style = 'tile';
   if (/나뭇결|목재결|\bwoodgrain\b/iu.test(name)) style = 'wood';
+  if (known === 'herringboneWood') style = known;
   return {
     style, palette,
     roughness: matte ? .90 : gloss ? .20 : family?.[3] ?? finishes[known]?.roughness ?? .78,

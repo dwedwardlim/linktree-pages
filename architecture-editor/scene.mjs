@@ -9,6 +9,10 @@ import { barcelonaPavilion, corePlacement, cylinderPlacement, farnsworthHouse, g
 const box = new THREE.BoxGeometry(1, 1, 1);
 const cylinder = new THREE.CylinderGeometry(.5, .5, 1, 12);
 const pavilionWaterHeight = .60;
+const parquetBoardLength = 4;
+const parquetTileUnits = parquetBoardLength * 2;
+const parquetTileMeters = parquetTileUnits * Math.SQRT2 * .18;
+const pavingTiles = { brick: [1.10, 1.10], wood: [.838, .21], herringboneWood: [parquetTileMeters, parquetTileMeters] };
 
 function randomGenerator(seed) {
   return () => {
@@ -54,7 +58,69 @@ function roofing(color, transient) {
   return material;
 }
 
+function parquetTexture(colors) {
+  const canvas = document.createElement('canvas');
+  const size = canvas.width = canvas.height = 512;
+  const context = canvas.getContext('2d');
+  context.fillStyle = colors[2];
+  context.fillRect(0, 0, size, size);
+  context.fillStyle = '#0003';
+  context.fillRect(0, 0, size, size);
+  const unit = size / (parquetTileUnits * Math.SQRT2);
+  const period = parquetTileUnits * 2;
+  const edge = .023;
+  const wrap = (value, period) => ((value % period) + period) % period;
+  context.translate(size / 2, size / 2);
+  context.scale(unit, unit);
+  context.rotate(Math.PI / 4);
+  for (let y = -parquetTileUnits * 2; y <= parquetTileUnits; y++) {
+    for (let x = -parquetTileUnits * 2; x <= parquetTileUnits; x++) {
+      // Each diagonal band alternates the start of a horizontal and a vertical board.
+      const phase = wrap(x - y, parquetTileUnits);
+      if (phase !== 0 && phase !== parquetTileUnits - 1) continue;
+      const vertical = phase !== 0;
+      const random = randomGenerator(31 + wrap(x - y, period) * 89 + wrap(x + y, period) * 193);
+      context.save();
+      context.translate(x + (vertical ? 1 : 0), y);
+      if (vertical) context.rotate(Math.PI / 2);
+      const length = parquetBoardLength - edge * 2;
+      const width = 1 - edge * 2;
+      context.beginPath();
+      context.rect(edge, edge, length, width);
+      context.clip();
+      context.fillStyle = colors[0];
+      context.fillRect(edge, edge, length, width);
+      context.fillStyle = random() < (vertical ? .44 : .56) ? colors[1] : colors[2];
+      context.globalAlpha = .09 + random() * .26;
+      context.fillRect(edge, edge, length, width);
+      for (let grain = 0; grain < 35; grain++) {
+        const startX = random() * parquetBoardLength;
+        const startY = random();
+        const run = .28 + random() * 2.65;
+        const drift = (random() - .5) * .09;
+        context.strokeStyle = grain % 3 ? colors[2] : colors[1];
+        context.globalAlpha = .15 + random() * .37;
+        context.lineWidth = .006 + random() * .019;
+        context.beginPath();
+        context.moveTo(startX, startY);
+        context.bezierCurveTo(startX + run * .3, startY + drift, startX + run * .72, startY - drift, startX + run, startY + drift);
+        context.stroke();
+      }
+      context.fillStyle = colors[1];
+      context.globalAlpha = .62;
+      context.fillRect(edge, edge, length, .018);
+      context.restore();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  return map;
+}
+
 function finishTexture({ style, palette: colors }, herringbone = false) {
+  if (style === 'herringboneWood') return parquetTexture(colors);
   const linear = style === 'wood' || style === 'metal';
   const panelJoints = !['brick', 'metal', 'textile', 'cork', 'resin', 'mineral'].includes(style);
   const texture = textureFor(colors, linear, panelJoints);
@@ -134,12 +200,13 @@ function finishTexture({ style, palette: colors }, herringbone = false) {
 function surfaceFinish(appearance, map) {
   const { style, roughness, metalness, opacity } = appearance;
   const bumpScale = { cork: .036, textile: .036, travertine: .014, brick: .025, marble: .004,
-    concrete: .018, wood: .009, basalt: .014, granite: .012, mineral: .016 }[style] ?? 0;
+    concrete: .018, wood: .009, herringboneWood: .011, basalt: .014, granite: .012, mineral: .016 }[style] ?? 0;
   const material = new THREE.MeshStandardMaterial({
     map, roughness, metalness, opacity, transparent: opacity < 1, depthWrite: opacity === 1,
     bumpMap: bumpScale ? map : null, bumpScale,
   });
   material.userData.drawingColor = appearance.palette[0];
+  if (style === 'herringboneWood') material.userData.drawingPattern = true;
   return material;
 }
 
@@ -245,7 +312,8 @@ function paving(parent, transient, x, y, z, width, depth, kind, fields) {
   const appearance = finishAppearance(kind);
   const { style } = appearance;
   const map = finishTexture(appearance, style === 'brick');
-  map.repeat.set(width / (style === 'brick' ? 1.10 : .838), depth / (style === 'wood' ? .21 : style === 'brick' ? 1.10 : .61));
+  const [tileWidth, tileDepth] = pavingTiles[style] ?? [.838, .61];
+  map.repeat.set(width / tileWidth, depth / tileDepth);
   const material = surfaceFinish(appearance, map);
   transient.push(material);
   const geometry = new THREE.PlaneGeometry(width, depth);
@@ -656,7 +724,11 @@ function makeGlassHouse(state) {
   const barrelHeight = height + .68;
   const barrelAppearance = finishAppearance(state.coreMaterial);
   const barrelMap = finishTexture(barrelAppearance);
-  barrelMap.repeat.set((Math.PI * coreDiameter) / 1.62, barrelHeight / .55);
+  if (barrelAppearance.style === 'herringboneWood') {
+    barrelMap.repeat.set(Math.max(1, Math.round(Math.PI * coreDiameter / parquetTileMeters)), barrelHeight / parquetTileMeters);
+  } else {
+    barrelMap.repeat.set((Math.PI * coreDiameter) / 1.62, barrelHeight / .55);
+  }
   const barrel = surfaceFinish(barrelAppearance, barrelMap);
   transient.push(barrel);
   const drum = new THREE.CylinderGeometry(.5, .5, 1, 64);
@@ -737,7 +809,8 @@ function makePavilion(state, poolReflection) {
 
   const floorLook = finishAppearance(state.floorMaterial);
   const floorMap = finishTexture(floorLook, floorLook.style === 'brick');
-  floorMap.repeat.set(1 / 1.09, floorLook.style === 'wood' ? 3.7 : 1 / 1.09);
+  if (floorLook.style === 'herringboneWood') floorMap.repeat.setScalar(1 / parquetTileMeters);
+  else floorMap.repeat.set(1 / 1.09, floorLook.style === 'wood' ? 3.7 : 1 / 1.09);
   const tiled = surfaceFinish(floorLook, floorMap);
   transient.push(tiled);
   const tileShape = new THREE.ShapeGeometry(shape);
@@ -790,7 +863,8 @@ function makePavilion(state, poolReflection) {
     const look = finishAppearance(finish);
     const map = finishTexture(look);
     const span = Math.hypot(x(bx) - x(ax), z(bz) - z(az));
-    map.repeat.set(span / 2.2, 1);
+    if (look.style === 'herringboneWood') map.repeat.set(span / parquetTileMeters, wallHeight / parquetTileMeters);
+    else map.repeat.set(span / 2.2, 1);
     const paint = surfaceFinish(look, map);
     transient.push(paint);
     const wall = cuboid(group, paint, (x(ax) + x(bx)) / 2, floorY + wallHeight / 2, (z(az) + z(bz)) / 2, span, wallHeight, .23);

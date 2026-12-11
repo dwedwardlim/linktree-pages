@@ -93,9 +93,10 @@ export function createDrawing(house, state, changedFields) {
     const original = source.material;
     const glass = original.userData.glass;
     if (!faces.has(original)) {
-      const color = new THREE.Color(original.userData.drawingColor ?? original.color).lerp(glass ? coolGlass : paper, glass ? .45 : .72);
+      const map = original.userData.drawingPattern ? original.map : null;
+      const color = map ? paper : new THREE.Color(original.userData.drawingColor ?? original.color).lerp(glass ? coolGlass : paper, glass ? .45 : .72);
       faces.set(original, new THREE.MeshLambertMaterial({
-        color, side: original.side, toneMapped: false,
+        color, map, side: original.side, toneMapped: false,
         transparent: original.transparent, opacity: glass && original.transparent ? original.opacity * .82 : original.opacity,
         depthWrite: original.depthWrite, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
       }));
