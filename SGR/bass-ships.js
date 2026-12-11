@@ -2,10 +2,12 @@
     'use strict';
 
     const levels = {
-        easy: { fleetSize: 15, travelTime: 11000 },
-        normal: { fleetSize: 20, travelTime: 9000 },
-        hard: { fleetSize: 25, travelTime: 7500 }
+        easy: { name: '쉬움', fleetSize: 15, travelTime: 11000 },
+        normal: { name: '보통', fleetSize: 20, travelTime: 9000 },
+        hard: { name: '어려움', fleetSize: 25, travelTime: 7500 }
     };
+    const beginnerLevel = { name: '처음', fleetSize: 8, travelTime: 16000 };
+    const beginnerGap = 650;
     const roundDuration = 45000;
     const maxPitchError = 38;
     const shipGap = 5;
@@ -45,17 +47,28 @@
         return ranges.at(-1)[1];
     }
 
-    function createGame(strings, finishRound) {
+    function createGame(strings, scaleNotes, finishRound) {
         const difficulty = document.getElementById('ship-difficulty');
         const score = document.getElementById('ship-score');
         const missedOutput = document.getElementById('ship-missed');
         const field = document.getElementById('ship-sea');
         const targets = document.getElementById('ship-targets');
         const effects = document.getElementById('ship-effects');
-        const repertoire = strings.flatMap(([string, notes]) => notes.slice(0, 12).map((note, fret) => {
+        const bass = strings.flatMap(([string, notes]) => notes.slice(0, 12).map((note, fret) => {
             const name = note.name.split(' - ')[0].split('/')[0].replace('#', '♯');
-            return { pitch: note.freq, label: `${string}번 줄 ${name}`, open: fret === 0 };
+            return { pitch: note.freq, label: `${string}번 줄 ${name}`, hint: fret === 0 ? '개방현' : '' };
         }));
+        const scalePositions = [[5, 3], [4, 0], [4, 2], [4, 3], [3, 0], [3, 2], [2, 0], [2, 1]];
+        const scale = scaleNotes.map((note, index) => {
+            const [string, fret] = scalePositions[index];
+            return { pitch: note.freq, label: note.name.split('(')[0].trim(),
+                hint: `${string}번 줄 · ${fret ? `${fret}프렛` : '개방현'}` };
+        });
+        const modes = {
+            bass: { notes: bass, levels, selected: 'normal' },
+            scale: { notes: scale, levels: { beginner: beginnerLevel, ...levels }, selected: 'beginner' }
+        };
+        let mode, repertoire, beginner;
         let fleet, pool, hits, missed, launched, elapsed, nextLaunch, interval, fleetSize, travelTime;
         let previousWidth = 0, previousHeight = 0;
         let phase = 'ready', lastFrame, lastPitch, heldPitch, heldSensitivity, quietSince, playedNote, stableSince;
@@ -71,40 +84,56 @@
             fleet = [];
         }
 
-        function reset() {
+        function reset(kind) {
+            const next = kind ? modes[kind] : mode;
+            if (next !== mode) {
+                if (mode) mode.selected = difficulty.value;
+                mode = next;
+                repertoire = mode.notes;
+                difficulty.innerHTML = Object.entries(mode.levels).map(([value, level]) =>
+                    `<option value="${value}">${level.name} · ${level.fleetSize}척</option>`).join('');
+                difficulty.value = mode.selected;
+            }
             clearField();
             pool = [...repertoire];
             hits = missed = launched = elapsed = nextLaunch = 0;
-            ({ fleetSize, travelTime } = levels[difficulty.value] ?? levels.normal);
+            const level = mode.levels[difficulty.value] ?? levels.normal;
+            ({ fleetSize, travelTime } = level);
+            beginner = level === beginnerLevel;
             phase = 'ready';
             difficulty.disabled = false;
             lastPitch = heldPitch = quietSince = playedNote = stableSince = null;
             showScore();
         }
 
-        function launch() {
+        function pickRandomNote() {
             const free = note => note.pitch !== lastPitch && !fleet.some(ship => ship.pitch === note.pitch);
             const unused = pool.filter(free);
             const available = unused.length ? unused : repertoire.filter(free);
             const note = available[Math.floor(Math.random() * available.length)];
             if (unused.length) pool.splice(pool.indexOf(note), 1);
             lastPitch = note.pitch;
+            return note;
+        }
 
+        function launch() {
+            const note = beginner ? repertoire[launched] : pickRandomNote();
             const ship = document.createElement('div');
             ship.className = 'ship-target';
-            ship.setAttribute('aria-label', note.open ? `${note.label} 개방현` : note.label);
+            ship.setAttribute('aria-label', note.hint ? `${note.label} ${note.hint}` : note.label);
             const label = document.createElement('span');
             label.innerText = note.label;
-            if (note.open) {
+            if (note.hint) {
                 const badge = document.createElement('small');
-                badge.className = 'ship-open-string';
-                badge.innerText = '개방현';
+                badge.className = mode === modes.scale ? 'ship-fingering' : 'ship-open-string';
+                badge.innerText = note.hint;
                 label.appendChild(badge);
             }
             ship.appendChild(label);
             targets.appendChild(ship);
             fleet.push({ pitch: note.pitch, x: null, launchedAt: elapsed, node: ship, offset: 0 });
             launched++;
+            nextLaunch = beginner ? Infinity : launched * interval;
         }
 
         function placeFleet(width, compact = false) {
@@ -161,7 +190,6 @@
                 interval = (roundDuration - travelTime) / (fleetSize - 1);
                 launch();
                 positionFleet();
-                nextLaunch = interval;
             }
             phase = 'playing';
             difficulty.disabled = true;
@@ -177,6 +205,7 @@
         function removeShip(ship) {
             ship.node.remove();
             fleet.splice(fleet.indexOf(ship), 1);
+            if (beginner) nextLaunch = elapsed + beginnerGap;
         }
 
         function finishIfResolved() {
@@ -255,10 +284,7 @@
                     if (phase === 'over') return;
                 }
             }
-            if (elapsed >= nextLaunch && launched < fleetSize) {
-                launch();
-                nextLaunch = launched * interval;
-            }
+            if (elapsed >= nextLaunch && launched < fleetSize) launch();
             positionFleet();
             acceptPitch(pitch, rms, now, sensitivity);
         }

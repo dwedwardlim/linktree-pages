@@ -109,12 +109,14 @@
     font-size: .91rem;
     line-height: 1.2;
 }
-.ship-open-string {
+.ship-open-string, .ship-fingering {
     display: block;
     color: #725122;
     font-size: .69rem;
     line-height: 1;
 }
+.ship-fingering { white-space: nowrap; }
+.scale-ship-mode .ship-target span { padding-inline: 4px; }
 .ship-note-shot {
     position: absolute;
     left: 50%;
@@ -134,6 +136,7 @@
 @media (max-width: 1100px), (orientation: portrait) {
     .ship-mode #left-panel { flex: 0 0 auto; padding: 11px 90px 8px; min-height: 48px; }
     .ship-mode #note-display { font-size: 1.45rem; }
+    .scale-ship-mode #note-display { font-size: 1.15rem; }
     .ship-mode #character-area { display: none; }
     .ship-hud { gap: 5px; font-size: .84rem; }
     .ship-level, .ship-stat { min-height: 38px; gap: 4px; border-radius: 11px; }
@@ -150,7 +153,7 @@
     }
     .ship-target::before { position: static; width: 44px; height: 100%; }
     .ship-target span { padding: 2px 5px; font-size: .82rem; }
-    .ship-open-string { font-size: .64rem; }
+    .ship-open-string, .ship-fingering { font-size: .64rem; }
 }
 @media (prefers-reduced-motion: reduce) {
     .ship-note-shot {
