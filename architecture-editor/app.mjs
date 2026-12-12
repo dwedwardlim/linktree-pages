@@ -150,9 +150,12 @@ function showIssues() {
   }
 }
 
-// Preserve saved scenes until their prose or interpretation setting changes.
+// Only already-interpreted v1 scenes need the historical reading until edited.
+function legacyProse(data) {
+  return data?.v===1 && data.ai ? data.text : null;
+}
 function readingMode(text) {
-  return session.ai && text===session.legacyText ? 'v1' : session.ai;
+  return text===session.legacyText ? 'v1' : true;
 }
 
 function applyText(text, fallback = session.result.state) {
@@ -293,7 +296,7 @@ function renderSources() {
 }
 
 function renderExamples() {
-  const buttons = selected.building.examples.filter(([, , aiOnly])=>!aiOnly || session.ai).map(([label, sentence]) => {
+  const buttons = selected.building.examples.map(([label, sentence]) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.append(icon('plus'), label);
@@ -335,13 +338,13 @@ function selectBuilding(id) {
       try { data = draft(id); } catch { loadingError = '자동 저장본을 읽을 수 없습니다.'; }
     }
     const text = data?.text ?? building.story;
-    const ai = data?.ai ?? true;
+    const legacyText = legacyProse(data);
     sessions.set(id, {
-      observed:text, appliedText:text, mode:'edited', history:[], future:[], ai, shared,
+      observed:text, appliedText:text, mode:'edited', history:[], future:[], shared,
       roofVisible:data?.roof ?? true, drawingRoofVisible:data?.planRoof ?? false,
       camera:data?.camera, date:data?.date ?? localDate(id), minutes:data?.minutes ?? 840, drawing:data?.stage==='drawing',
-      legacyText:data?.v===1 ? text : null,
-      result:interpret(text,building.original,building,ai && data?.v===1 ? 'v1' : ai), stored:Boolean(data),
+      legacyText,
+      result:interpret(text,building.original,building,legacyText===text ? 'v1' : true), stored:Boolean(data),
     });
   }
   session = sessions.get(id);
@@ -365,7 +368,7 @@ function selectBuilding(id) {
   syncHistoryButtons();
   updateViewButtons();
   roofButton.hidden = !viewer;
-  syncAI();
+  renderExamples();
   saveState.textContent = loadingError || (session.shared ? '공유본 · 자동 저장 꺼짐' : session.stored ? '자동 저장본' : '이 기기에 자동 저장');
   loadingError='';
   updateSun();
@@ -480,7 +483,7 @@ dateField.addEventListener('change',()=>{
 });
 function project() {
   return { v:session.observed===session.legacyText ? 1 : 2,id:selected.building.id,text:session.observed,stage:stageMode,camera:viewer?.cameraState(),
-    minutes:session.minutes,date:session.date,roof:session.roofVisible,planRoof:session.drawingRoofVisible,ai:session.ai };
+    minutes:session.minutes,date:session.date,roof:session.roofVisible,planRoof:session.drawingRoofVisible,ai:true };
 }
 function persist() {
   if (session.shared) { saveState.textContent='공유본 · 자동 저장 꺼짐'; return; }
@@ -488,21 +491,6 @@ function persist() {
   try { saveDraft(project()); saveState.textContent='자동 저장됨'; }
   catch { saveState.textContent='자동 저장 불가'; }
 }
-function syncAI() {
-  renderExamples();
-  element('toggle-ai').setAttribute('aria-pressed',session.ai);
-  element('editor-instruction').textContent=session.ai
-    ? '“서쪽 창 너머로 나무의 윤곽만 비친다.”처럼 공간을 묘사해 보세요.'
-    : '치수와 재료 이름을 직접 적어 보세요. AI 해석은 꺼져 있습니다.';
-}
-element('toggle-ai').addEventListener('click',()=>{
-  clearTimeout(timer);
-  session.ai=!session.ai;
-  session.legacyText=null;
-  syncAI();
-  view('edited');
-  applyText(session.observed,selected.building.original);
-});
 
 const library=element('library');
 const libraryStatus=element('library-status');
@@ -515,10 +503,8 @@ function loadVersion(data) {
   session.drawing=data.stage==='drawing';
   session.roofVisible=data.roof;
   session.drawingRoofVisible=data.planRoof;
-  session.ai=data.ai;
-  session.legacyText=data.v===1 ? data.text : null;
+  session.legacyText=legacyProse(data);
   writeEditor(data.text);
-  syncAI();
   view('edited');
   updateSun();
   applyText(data.text,selected.building.original);

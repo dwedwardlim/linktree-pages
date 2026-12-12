@@ -11,9 +11,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Noto+Serif+KR:wght@400;500&display=swap">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=cdae46571d">
   <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./app.mjs?v=1256a5aa70"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -58,10 +58,7 @@
             <button class="quiet-button" id="redo" disabled><svg aria-hidden="true"><use href="#i-undo" /></svg>다시 실행</button>
           </div>
         </div>
-        <div class="assist-row">
-          <button id="toggle-ai" aria-pressed="true">AI 해석</button>
-          <span id="draft-state" role="status"></span>
-        </div>
+        <span id="draft-state" role="status"></span>
         <p class="editor-instruction" id="editor-instruction">“서쪽 창 너머로 나무의 윤곽만 비친다.”처럼 공간을 묘사해 보세요.</p>
         <div id="interpretations" hidden></div>
         <div id="prose" role="textbox" aria-multiline="true" aria-labelledby="editor-label" aria-describedby="editor-instruction" contenteditable="plaintext-only" spellcheck="false" class="prose"></div>
