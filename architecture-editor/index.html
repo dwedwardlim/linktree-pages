@@ -60,7 +60,6 @@
         </div>
         <div class="assist-row">
           <button id="toggle-ai" aria-pressed="true">AI 해석</button>
-          <button id="open-ai" class="quiet-button">묘사 미리보기</button>
           <span id="draft-state" role="status"></span>
         </div>
         <p class="editor-instruction" id="editor-instruction">“서쪽 창 너머로 나무의 윤곽만 비친다.”처럼 공간을 묘사해 보세요.</p>
@@ -123,16 +122,6 @@
     </section>
   </main>
 
-  <dialog class="sources" id="ai-dialog" aria-labelledby="ai-title">
-    <form method="dialog" class="sources-head"><h2 id="ai-title">묘사 미리보기</h2><button aria-label="닫기"><svg aria-hidden="true"><use href="#i-close" /></svg></button></form>
-    <p>공간을 거닐며 눈에 들어오는 풍경이나 몸에 닿는 감각을 적어 보세요. 이 기기에서 해석한 결과가 아래에 나타납니다.</p>
-    <label for="description">공간 묘사</label>
-    <textarea id="description" maxlength="1000" rows="4" placeholder="천장은 손끝에 닿을 듯 낮다. 발밑에는 온기가 감돈다."></textarea>
-    <div class="prompt-samples"><button>천장은 손끝에 닿을 듯 낮다.</button><button>발밑에는 온기가 감돈다.</button><button>서쪽 창 너머로 나무의 윤곽만 비친다.</button></div>
-    <p role="status" id="ai-info"></p>
-    <button id="suggest" class="source-button" hidden>기기 내 언어 모델로 다시 표현하기</button>
-    <button id="insert-proposal" class="source-button primary" disabled>본문에 추가</button>
-  </dialog>
   <dialog class="sources" id="library" aria-labelledby="library-title">
     <form method="dialog" class="sources-head"><h2 id="library-title">내 저장본</h2><button aria-label="닫기"><svg aria-hidden="true"><use href="#i-close" /></svg></button></form>
     <p id="library-note"></p>
