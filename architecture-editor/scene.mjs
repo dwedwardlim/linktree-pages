@@ -1,3 +1,5 @@
+import { describeSurface, loadSurfaces } from './pbr.mjs';
+import { localDate, sunAt } from './solar.mjs';
 import * as THREE from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { RGBELoader } from './vendor/RGBELoader.js';
@@ -315,6 +317,7 @@ function paving(parent, transient, x, y, z, width, depth, kind, fields) {
   const [tileWidth, tileDepth] = pavingTiles[style] ?? [.838, .61];
   map.repeat.set(width / tileWidth, depth / tileDepth);
   const material = surfaceFinish(appearance, map);
+  describeSurface(material, kind, appearance, width, depth, true);
   transient.push(material);
   const geometry = new THREE.PlaneGeometry(width, depth);
   geometry.rotateX(-Math.PI / 2);
@@ -730,6 +733,7 @@ function makeGlassHouse(state) {
     barrelMap.repeat.set((Math.PI * coreDiameter) / 1.62, barrelHeight / .55);
   }
   const barrel = surfaceFinish(barrelAppearance, barrelMap);
+  describeSurface(barrel, state.coreMaterial, barrelAppearance, Math.PI * coreDiameter, barrelHeight);
   transient.push(barrel);
   const drum = new THREE.CylinderGeometry(.5, .5, 1, 64);
   const shell = object(group, drum, barrel, core.x, floorY + barrelHeight / 2, core.z, coreDiameter, barrelHeight, coreDiameter);
@@ -812,6 +816,7 @@ function makePavilion(state, poolReflection) {
   if (floorLook.style === 'herringboneWood') floorMap.repeat.setScalar(1 / parquetTileMeters);
   else floorMap.repeat.set(1 / 1.09, floorLook.style === 'wood' ? 3.7 : 1 / 1.09);
   const tiled = surfaceFinish(floorLook, floorMap);
+  describeSurface(tiled, state.floorMaterial, floorLook, 1, 1, true);
   transient.push(tiled);
   const tileShape = new THREE.ShapeGeometry(shape);
   tileShape.rotateX(-Math.PI / 2);
@@ -866,6 +871,7 @@ function makePavilion(state, poolReflection) {
     if (look.style === 'herringboneWood') map.repeat.set(span / parquetTileMeters, wallHeight / parquetTileMeters);
     else map.repeat.set(span / 2.2, 1);
     const paint = surfaceFinish(look, map);
+    describeSurface(paint, finish, look, span, wallHeight);
     transient.push(paint);
     const wall = cuboid(group, paint, (x(ax) + x(bx)) / 2, floorY + wallHeight / 2, (z(az) + z(bz)) / 2, span, wallHeight, .23);
     wall.rotation.y = -Math.atan2(z(bz) - z(az), x(bx) - x(ax));
@@ -966,6 +972,8 @@ export function createViewer(element) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let building = farnsworthHouse;
   let stageMode = 'day';
+  let solarDate = localDate(building.id);
+  let minutes = 840;
   let daySky;
   let nightSky;
   function refresh() {
@@ -1009,8 +1017,10 @@ export function createViewer(element) {
   const landscape = new THREE.Group();
   plot(landscape, refresh);
   scene.add(landscape);
-  const plaza = new THREE.Mesh(new THREE.PlaneGeometry(360, 260),
-    landscapeMaterial('concrete_floor_02', 120, 90, '#c2c1bc', .010, refresh));
+  const plazaFinish = landscapeMaterial('concrete_floor_02', 45, 32, '#bdbab1', .012, refresh);
+  // Keep fine concrete relief without a high contrast repeating colour grid.
+  plazaFinish.map = null;
+  const plaza = new THREE.Mesh(new THREE.PlaneGeometry(360, 260), plazaFinish);
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.y = -.035;
   plaza.receiveShadow = true;
@@ -1019,15 +1029,18 @@ export function createViewer(element) {
   scene.add(grid);
 
   function applyLighting() {
+    const solar = sunAt(building.id, solarDate, minutes);
+    const daylight = THREE.MathUtils.smoothstep(solar.altitude, -5, 25);
+    const sunlight = THREE.MathUtils.smoothstep(solar.altitude, 0, 13);
     const pavilion = building === barcelonaPavilion;
     const blueprint = stageMode === 'drawing';
     const night = stageMode === 'night';
     if (night) nightSky ??= createNightSky();
     scene.background = blueprint ? drawingPaper : night ? nightHorizon : pavilion ? cityHorizon : daySky ?? countryHorizon;
     scene.backgroundBlurriness = night ? 0 : .13;
-    scene.backgroundIntensity = night ? .9 : .84;
+    scene.backgroundIntensity = night ? .9 : .23 + .61 * daylight;
     scene.environment = blueprint ? null : night ? nightSky : daySky ?? null;
-    scene.environmentIntensity = night ? .23 : .60;
+    scene.environmentIntensity = night ? .23 : .18 + .42 * daylight;
     scene.fog = blueprint ? null : fog;
     fog.color.copy(night ? nightHorizon : pavilion ? cityHorizon : countryHorizon);
     fog.density = night ? .0022 : .0014;
@@ -1035,11 +1048,17 @@ export function createViewer(element) {
     renderer.toneMappingExposure = night ? 1.23 : .90;
     skyLight.color.set(night ? '#96b4e2' : blueprint ? '#f0f7ff' : '#deebff');
     skyLight.groundColor.set(night ? '#6470a4' : blueprint ? '#c8d3e0' : '#817257');
-    skyLight.intensity = night ? .41 : blueprint ? 2.04 : .53;
-    sun.color.set(night ? '#9cbaf2' : blueprint ? '#ffffff' : '#ffecd3');
-    sun.intensity = night ? .32 : blueprint ? 1.0 : 3.10;
-    sun.position.set(...(night ? [17, 23, -27] : blueprint ? [-24, 42, 21] : [-27, 21, 32]));
-    sun.castShadow = !blueprint;
+    skyLight.intensity = night ? .41 : blueprint ? 2.04 : .34 + .19 * daylight;
+    if (night || blueprint) {
+      sun.color.set(night ? '#9cbaf2' : '#ffffff');
+      sun.intensity = night ? .32 : 1;
+      sun.position.set(...(night ? [17, 23, -27] : [-24, 42, 21]));
+    } else {
+      sun.color.set('#ff944b').lerp(new THREE.Color('#fff2db'), daylight);
+      sun.intensity = sunlight * (3.55 - .7 * solar.position[1]);
+      sun.position.fromArray(solar.position).multiplyScalar(50);
+    }
+    sun.castShadow = !blueprint && (night || sunlight > 0);
     landscape.visible = !blueprint && !pavilion;
     plaza.visible = !blueprint && pavilion;
     grid.visible = blueprint;
@@ -1151,6 +1170,7 @@ export function createViewer(element) {
   }
   // OrbitControls emits changes during damping. Stop requesting frames once it settles.
   controls.addEventListener('change', refresh);
+  controls.addEventListener('end', () => element.dispatchEvent(new Event('view-end')));
   function renderFrame() {
     framePending = false;
     if (contextLost) return;
@@ -1180,6 +1200,8 @@ export function createViewer(element) {
         house.userData.transient.forEach((mat) => {
           if (mat.map) textures.add(mat.map);
           if (mat.normalMap) textures.add(mat.normalMap);
+          if (mat.roughnessMap) textures.add(mat.roughnessMap);
+          if (mat.userData.preview) textures.add(mat.userData.preview);
           mat.dispose();
         });
         textures.forEach((texture) => texture.dispose());
@@ -1208,10 +1230,17 @@ export function createViewer(element) {
         }
         mesh.material = active.get(base);
       });
+      const target = house;
+      loadSurfaces(target, () => house === target, refresh);
       glowing = [...active.values()];
       glowStarted = performance.now();
       syncLayers();
       if (changedBuilding) home();
+    },
+    setTime(date, value) {
+      solarDate = date;
+      minutes = value;
+      applyLighting();
     },
     setMode(mode, showRoof) {
       const changedCamera = (stageMode === 'drawing') !== (mode === 'drawing');
@@ -1226,8 +1255,20 @@ export function createViewer(element) {
       }
     },
     setRoofVisible(visible) {
+      if (roofVisible === visible) return;
       roofVisible = visible;
       syncLayers();
+    },
+    cameraState() {
+      return { eye:camera.position.toArray(), target:controls.target.toArray(), zoom:camera.zoom };
+    },
+    restoreCamera({eye,target,zoom}) {
+      camera.position.fromArray(eye);
+      controls.target.fromArray(target);
+      camera.zoom=zoom;
+      camera.updateProjectionMatrix();
+      controls.update();
+      refresh();
     },
     home() { home(); refresh(); },
     plan() { if (stageMode === 'drawing') { home(true); refresh(); } },

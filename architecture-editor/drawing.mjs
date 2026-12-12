@@ -93,7 +93,7 @@ export function createDrawing(house, state, changedFields) {
     const original = source.material;
     const glass = original.userData.glass;
     if (!faces.has(original)) {
-      const map = original.userData.drawingPattern ? original.map : null;
+      const map = original.userData.drawingPattern ? (original.userData.preview ?? original.map) : null;
       const color = map ? paper : new THREE.Color(original.userData.drawingColor ?? original.color).lerp(glass ? coolGlass : paper, glass ? .45 : .72);
       faces.set(original, new THREE.MeshLambertMaterial({
         color, map, side: original.side, toneMapped: false,

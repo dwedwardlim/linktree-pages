@@ -1,3 +1,6 @@
+import { clockLabel, localDate, sunAt, validDate } from './solar.mjs';
+import { draft, saveDraft, saved, saveVersion, removeVersion, readShare, shareLink } from './project.mjs';
+import { suggestions } from './intent.mjs';
 import { createViewer } from './scene.mjs';
 import { catalog } from './catalog.mjs';
 import { finishAppearance, isCustomFinish, materialLabel } from './finishes.mjs';
@@ -23,8 +26,14 @@ let viewer;
 let selected;
 let session;
 let stageMode = 'day';
+let sharedProject;
+let loadingError = '';
+const timeSlider = element('solar-time');
+const dateField = element('solar-date');
+const saveState = element('draft-state');
 let composing = false;
 let timer;
+let cameraTimer;
 let lastInput = -Infinity;
 const measure = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -117,6 +126,15 @@ function selectPhrase(phrase) {
 
 function showIssues() {
   const { result } = session;
+  const notes = element('interpretations');
+  notes.hidden = !result.inferred?.length;
+  notes.replaceChildren(...(result.inferred ?? []).slice(0,6).map(({raw,suggestion})=>{
+    const button=document.createElement('button');
+    button.textContent='AI · '+suggestion;
+    button.title=raw;
+    button.addEventListener('click',()=>selectPhrase(raw));
+    return button;
+  }));
   issues.replaceChildren();
   issues.hidden = checkIssues.hidden = !result.issues.length;
   checkIssues.textContent = '문장 확인 ' + result.issues.length + (result.issues.length === 10 ? '+' : '') + '건';
@@ -134,8 +152,9 @@ function showIssues() {
 
 function applyText(text, fallback = session.result.state) {
   const previous = session.result.state;
-  session.result = interpret(text, fallback, selected.building);
+  session.result = interpret(text, fallback, selected.building, session.ai);
   session.appliedText = text;
+  persist();
   syncHistoryButtons();
   const modified = Object.keys(selected.building.original).filter((key) => previous[key] !== session.result.state[key]);
   showIssues();
@@ -163,7 +182,7 @@ function syncHistoryButtons() {
 function saveSnapshot(stack, text) {
   if (stack.at(-1)?.text === text) return;
   const { appliedText, result } = session;
-  const state = appliedText === text ? result.state : interpret(text, result.state, selected.building).state;
+  const state = appliedText === text ? result.state : interpret(text, result.state, selected.building, session.ai).state;
   stack.push({ text, state });
   // Preserve a single oversized paste for undo without retaining 100 copies of it.
   let size = 0;
@@ -219,6 +238,7 @@ function inputChanged(event) {
     return;
   }
   session.observed = next;
+  persist();
   const now = performance.now();
   const bulkEdit = /Paste|Drop|Replacement/u.test(event?.inputType ?? '') || Math.abs(next.length - previous.length) > 8;
   if (bulkEdit || now - lastInput > 650) remember(previous);
@@ -294,18 +314,28 @@ function renderExamples() {
 function selectBuilding(id) {
   const entry = catalog.get(id);
   if (!entry || entry === selected) return;
+  clearTimeout(cameraTimer);
+  if (session) session.camera=viewer?.cameraState();
   clearTimeout(timer);
   if (session && session.observed !== session.appliedText) {
-    session.result = interpret(session.observed, session.result.state, selected.building);
+    session.result = interpret(session.observed, session.result.state, selected.building, session.ai);
     session.appliedText = session.observed;
   }
   selected = entry;
   const { building, title, name, architect, location, year } = entry;
   if (!sessions.has(id)) {
+    const shared = sharedProject?.id === id;
+    let data = shared ? sharedProject : null;
+    if (!shared) {
+      try { data = draft(id); } catch { loadingError = '자동 저장본을 읽을 수 없습니다.'; }
+    }
+    const text = data?.text ?? building.story;
+    const ai = data?.ai ?? true;
     sessions.set(id, {
-      observed: building.story, appliedText: building.story, mode: 'edited', history: [], future: [],
-      roofVisible: true, drawingRoofVisible: false,
-      result: { state: building.original, issues: [] },
+      observed:text, appliedText:text, mode:'edited', history:[], future:[], ai, shared,
+      roofVisible:data?.roof ?? true, drawingRoofVisible:data?.planRoof ?? false,
+      camera:data?.camera, date:data?.date ?? localDate(id), minutes:data?.minutes ?? 840, drawing:data?.stage==='drawing',
+      result:interpret(text,building.original,building,ai), stored:Boolean(data),
     });
   }
   session = sessions.get(id);
@@ -314,6 +344,7 @@ function selectBuilding(id) {
   const url = new URL(window.location.href);
   if (id === farnsworthHouse.id) url.searchParams.delete('building');
   else url.searchParams.set('building', id);
+  if (!session.shared && url.hash.startsWith('#edit=')) url.hash='';
   window.history.replaceState(null, '', url);
   document.title = `${name} · 건축 편집실`;
   element('house-title').replaceChildren(title[0], document.createElement('br'), title[1]);
@@ -328,14 +359,22 @@ function selectBuilding(id) {
   syncHistoryButtons();
   updateViewButtons();
   roofButton.hidden = !viewer;
-  updateRoofVisibility();
+  syncAI();
+  saveState.textContent = loadingError || (session.shared ? '공유본 · 자동 저장 꺼짐' : session.stored ? '자동 저장본' : '이 기기에 자동 저장');
+  loadingError='';
+  updateSun();
   renderSources();
   renderExamples();
   showIssues();
   displayModel();
+  if (session.camera) viewer?.restoreCamera(session.camera);
 }
 
-const requestedBuilding = new URLSearchParams(window.location.search).get('building');
+if (location.hash.startsWith('#edit=')) {
+  try { sharedProject=await readShare(location.hash); }
+  catch { loadingError='공유 링크를 열 수 없습니다.'; }
+}
+const requestedBuilding = sharedProject?.id ?? new URLSearchParams(window.location.search).get('building');
 selectBuilding(catalog.has(requestedBuilding) ? requestedBuilding : farnsworthHouse.id);
 buildingButtons.forEach((button) => button.addEventListener('click', () => selectBuilding(button.dataset.building)));
 
@@ -368,6 +407,13 @@ checkIssues.addEventListener('click', () => {
 });
 editedView.addEventListener('click', () => view('edited'));
 originalView.addEventListener('click', () => view('original'));
+viewport.addEventListener('view-end',()=>{
+  clearTimeout(cameraTimer);
+  cameraTimer=setTimeout(persist,450);
+});
+for (const control of ['home','zoom-in','zoom-out','plan']) {
+  element(control).addEventListener('click',()=>queueMicrotask(persist));
+}
 element('home').addEventListener('click', () => viewer?.home());
 element('zoom-in').addEventListener('click', () => viewer?.zoom(1.25));
 element('zoom-out').addEventListener('click', () => viewer?.zoom(.8));
@@ -386,12 +432,249 @@ roofButton.addEventListener('click', () => {
   const setting = roofSetting();
   session[setting] = !session[setting];
   updateRoofVisibility();
+  persist();
 });
 modeButtons.forEach((button) => button.addEventListener('click', () => {
-  if (stageMode === button.dataset.mode) return;
-  stageMode = button.dataset.mode;
-  viewport.dataset.mode = stageMode;
-  modeButtons.forEach((choice) => choice.setAttribute('aria-pressed', choice === button));
-  planButton.hidden = stageMode !== 'drawing';
-  updateRoofVisibility(true);
+  const mode = button.dataset.mode;
+  session.drawing = mode === 'drawing';
+  if (!session.drawing && stageMode !== mode) {
+    const night=sunAt(selected.building.id,session.date,session.minutes).night;
+    if ((mode === 'night') !== night) session.minutes = mode === 'night' ? 1320 : 840;
+  }
+  updateSun();
+  persist();
 }));
+
+function updateSun() {
+  const sun = sunAt(selected.building.id,session.date,session.minutes);
+  const mode = session.drawing ? 'drawing' : sun.night ? 'night' : 'day';
+  const changed = mode !== stageMode;
+  stageMode = mode;
+  viewport.dataset.mode = mode;
+  modeButtons.forEach(button=>button.setAttribute('aria-pressed',button.dataset.mode===mode));
+  planButton.hidden = mode !== 'drawing';
+  element('solar-controls').hidden = session.drawing;
+  dateField.value = session.date;
+  timeSlider.value = session.minutes;
+  const time = clockLabel(session.minutes);
+  timeSlider.setAttribute('aria-valuetext',time);
+  element('solar-clock').textContent = time;
+  element('altitude').textContent = sun.night ? '야간' : '고도 '+Math.round(sun.altitude)+'°';
+  viewer?.setTime(session.date,session.minutes);
+  updateRoofVisibility(changed);
+}
+timeSlider.addEventListener('input',()=>{
+  session.minutes=Number(timeSlider.value);
+  updateSun();
+});
+timeSlider.addEventListener('change',persist);
+dateField.addEventListener('change',()=>{
+  if (validDate(dateField.value)) session.date=dateField.value;
+  updateSun();
+  persist();
+});
+function project() {
+  return { v:1,id:selected.building.id,text:session.observed,stage:stageMode,camera:viewer?.cameraState(),
+    minutes:session.minutes,date:session.date,roof:session.roofVisible,planRoof:session.drawingRoofVisible,ai:session.ai };
+}
+function persist() {
+  if (session.shared) { saveState.textContent='공유본 · 자동 저장 꺼짐'; return; }
+  if (session.observed.length>maxTextLength) { saveState.textContent='저장 길이 초과'; return; }
+  try { saveDraft(project()); saveState.textContent='자동 저장됨'; }
+  catch { saveState.textContent='자동 저장 불가'; }
+}
+function syncAI() {
+  element('toggle-ai').setAttribute('aria-pressed',session.ai);
+  element('editor-instruction').textContent=session.ai
+    ? '밑줄 친 값을 바꾸거나 “천장이 좀 답답해”처럼 적어 보세요.'
+    : '치수와 재료 이름을 직접 적어 보세요. AI 해석은 꺼져 있습니다.';
+}
+element('toggle-ai').addEventListener('click',()=>{
+  clearTimeout(timer);
+  session.ai=!session.ai;
+  syncAI();
+  view('edited');
+  applyText(session.observed,selected.building.original);
+});
+
+const library=element('library');
+const libraryStatus=element('library-status');
+function loadVersion(data) {
+  clearTimeout(timer);
+  remember(session.observed);
+  session.observed=data.text;
+  session.date=data.date;
+  session.minutes=data.minutes;
+  session.drawing=data.stage==='drawing';
+  session.roofVisible=data.roof;
+  session.drawingRoofVisible=data.planRoof;
+  session.ai=data.ai;
+  writeEditor(data.text);
+  syncAI();
+  view('edited');
+  updateSun();
+  applyText(data.text,selected.building.original);
+  if (data.camera) {
+    viewer?.restoreCamera(data.camera);
+    persist();
+  }
+  editor.closest('.reading').scrollTop=0;
+  library.close();
+}
+function renderLibrary() {
+  const list=element('versions');
+  list.replaceChildren();
+  try {
+    const versions=saved(selected.building.id);
+    if (!versions.length) list.textContent='아직 저장한 편집본이 없습니다.';
+    for (const {data,title,at} of versions) {
+      const row=document.createElement('div');
+      row.className='version';
+      const open=document.createElement('button');
+      const stamp=document.createElement('small');
+      open.textContent=title;
+      stamp.textContent=new Date(at).toLocaleString('ko-KR')+' · '+clockLabel(data.minutes);
+      open.append(stamp);
+      open.addEventListener('click',()=>loadVersion(data));
+      const del=document.createElement('button');
+      del.textContent='삭제';
+      del.setAttribute('aria-label',title+' 삭제');
+      del.addEventListener('click',()=>{
+        if (!confirm('“'+title+'” 저장본을 삭제할까요?')) return;
+        try {removeVersion(data.id,at);renderLibrary();libraryStatus.textContent='저장본을 삭제했습니다.';}
+        catch {libraryStatus.textContent='삭제할 수 없습니다.';}
+      });
+      row.append(open,del);
+      list.append(row);
+    }
+  } catch {libraryStatus.textContent='브라우저의 사이트 저장 권한을 확인해 주세요.';}
+}
+element('save-project').addEventListener('click',()=>{
+  element('library-note').textContent=selected.name+' · 이 브라우저에 최대 25개까지 보관합니다. 저장본 이름을 누르면 불러옵니다.';
+  libraryStatus.textContent='';
+  element('version-name').value='';
+  renderLibrary();
+  library.showModal();
+});
+element('save-version').addEventListener('submit',event=>{
+  event.preventDefault();
+  try {
+    saveVersion(project(),element('version-name').value);
+    element('version-name').value='';
+    renderLibrary();
+    libraryStatus.textContent='이 기기에 저장했습니다.';
+  } catch(error) {
+    libraryStatus.textContent=error instanceof RangeError ? error.message : '저장할 수 없습니다. 본문 길이와 브라우저 저장 공간을 확인해 주세요.';
+  }
+});
+const link=element('share-url');
+const copy=element('copy-link');
+const shareInfo=element('share-info');
+element('share-project').addEventListener('click',async()=>{
+  clearTimeout(timer);
+  if (session.observed!==session.appliedText) applyText(session.observed);
+  copy.disabled=true;
+  link.value='';
+  shareInfo.textContent='링크를 만들고 있습니다.';
+  element('share-dialog').showModal();
+  if (session.result.issues.length) {
+    shareInfo.textContent='모델이 같은 모습으로 열리도록 본문의 문장 확인 항목을 먼저 수정해 주세요.';
+    return;
+  }
+  try {
+    link.value=await shareLink(project(),location.href);
+    shareInfo.textContent=link.value.length>8000 ? '주소가 깁니다. 일부 메신저에서 잘릴 수 있습니다.' : '복사한 시점의 편집본이 공유됩니다.';
+    copy.disabled=false;
+  } catch {shareInfo.textContent='공유 링크를 만들 수 없습니다. 본문 길이를 확인해 주세요.';}
+});
+link.addEventListener('click',()=>link.select());
+copy.addEventListener('click',async()=>{
+  try {await navigator.clipboard.writeText(link.value);shareInfo.textContent='링크를 복사했습니다.';}
+  catch {link.focus();link.select();shareInfo.textContent='선택된 주소를 복사해 주세요.';}
+});
+window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#edit=')) location.reload();});
+
+const wish=element('wish');
+const proposal=element('proposal');
+const aiInfo=element('ai-info');
+const addProposal=element('insert-proposal');
+const suggest=element('suggest');
+let generation=0;
+function checkProposal() {
+  const text=proposal.value.trim();
+  const result=interpret(text,undefined,selected.building,false);
+  const changed=Object.keys(result.state).some(k=>result.state[k]!==selected.building.original[k]);
+  addProposal.disabled=!text || !!result.issues.length || !changed;
+  return !addProposal.disabled;
+}
+function resetProposal() {
+  generation++;
+  proposal.value='';
+  suggest.disabled=false;
+  addProposal.disabled=true;
+  aiInfo.textContent='이 기기의 한국어 건축 문장 모델을 사용합니다.';
+}
+element('open-ai').addEventListener('click',()=>{
+  wish.value='';
+  resetProposal();
+  element('ai-dialog').showModal();
+  wish.focus();
+});
+wish.addEventListener('input',resetProposal);
+proposal.addEventListener('input',()=>{
+  aiInfo.textContent=checkProposal()?'미리 확인한 문장을 본문에 추가하세요.':'적용할 부위와 새 값이 있는지 확인하세요.';
+});
+for(const example of document.querySelectorAll('.prompt-samples button')) {
+  example.addEventListener('click',()=>{wish.value=example.textContent; resetProposal(); suggest.click();});
+}
+element('ai-dialog').addEventListener('close',()=>{generation++;});
+async function browserProposal(input) {
+  // Use the browser's Korean foundation model only if already available locally.
+  if (!window.LanguageModel) return '';
+  const options={expectedInputs:[{type:'text',languages:['ko']}],expectedOutputs:[{type:'text',languages:['ko']}]};
+  if (await window.LanguageModel.availability(options)!=='available') return '';
+  const signal=AbortSignal.timeout(12000);
+  const local=await window.LanguageModel.create({...options,signal});
+  try {
+    const rules='건축 편집 요청을 한국어 명령문으로 바꾸세요. 설명 없이 최대 세 문장. 건물은 '+selected.name+
+      '입니다. 바꿀 수 있는 요소는 '+selected.measurements.map(([label])=>label).join(', ')+
+      ', 유리 투명도, 기둥 색상, 바닥 재료입니다. 예시: '+selected.building.examples.map(([,s])=>s).join(' ');
+    return (await local.prompt(rules+'\n요청: '+input,{signal})).trim().slice(0,1000);
+  } finally {local.destroy();}
+}
+suggest.addEventListener('click',async()=>{
+  const input=wish.value.trim();
+  if (!input) {aiInfo.textContent='먼저 바꾸고 싶은 점을 적어 주세요.';return;}
+  const request=++generation;
+  suggest.disabled=true;
+  aiInfo.textContent='문장을 해석하고 있습니다.';
+  proposal.value='';
+  addProposal.disabled=true;
+  const generated=await browserProposal(input).catch(()=>'');
+  if (request!==generation) return;
+  suggest.disabled=false;
+  for (const [candidate,source] of [[generated,'기기 내 언어 모델'],[input,'직접 입력'],[suggestions(input,selected.building.id),'한국어 건축 문장 모델']]) {
+    if (!candidate) continue;
+    proposal.value=candidate;
+    if (checkProposal()) {aiInfo.textContent=source+' · 아래 내용을 확인하고 수정할 수 있습니다.';return;}
+  }
+  proposal.value='';
+  aiInfo.textContent='의도를 구분하기 어렵습니다. 바닥이나 창처럼 바꿀 곳과 원하는 느낌을 함께 적어 주세요.';
+});
+addProposal.addEventListener('click',()=>{
+  if (!checkProposal()) return;
+  const sentence=proposal.value.trim();
+  if (session.observed.includes(sentence)) {
+    element('ai-dialog').close();
+    selectPhrase(sentence);
+    return;
+  }
+  clearTimeout(timer);
+  remember(session.observed);
+  session.observed=[session.observed.trimEnd(),sentence].filter(Boolean).join('\n\n');
+  writeEditor(session.observed);
+  view('edited');
+  applyText(session.observed);
+  element('ai-dialog').close();
+  selectPhrase(sentence);
+});

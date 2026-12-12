@@ -192,3 +192,75 @@ h1 { margin: .85rem 0 .72rem; font: 400 clamp(3.0rem, 5.15vw, 5.05rem)/.88 'Inst
   .model-dimensions { gap: 1.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+
+.project-actions, .assist-row, .inline-fields, .prompt-samples, .version, .solar-controls {
+  display:flex; align-items:center; gap:.48rem;
+}
+.project-actions button, .inline-fields button {white-space:nowrap;}
+.primary {background:#354431; border-color:#354431; color:#fff;}
+.primary:hover:not(:disabled) {background:#4d6344; color:#fff;}
+.assist-row {margin:.38rem 0 .55rem; flex-wrap:wrap;}
+#toggle-ai, .prompt-samples button, #interpretations button {
+  background:#f9f9f5; color:#555d4a; border:1px solid #dce0d5; font-size:.8rem;
+  border-radius:.38rem; padding:.36rem .55rem; line-height:1.4; text-align:left;
+}
+#toggle-ai[aria-pressed=true] {background:#e9efe2; color:#334e2c; border-color:#cbdac1; font-weight:650;}
+#toggle-ai::before {content:'';display:inline-block;width:.43rem;height:.43rem;border-radius:50%;background:#a3a39d;margin-right:.38rem;vertical-align:.1em;}
+#toggle-ai[aria-pressed=true]::before {background:#5b7b49;}
+#open-ai {font-size:.81rem; padding:.4rem .25rem;}
+#draft-state {font-size:.73rem;color:#676e5f;margin-left:auto;}
+#interpretations {display:flex;flex-wrap:wrap;gap:.32rem;margin-bottom:1rem;}
+#interpretations button {overflow-wrap:anywhere;}
+.prompt-samples {flex-wrap:wrap; margin:.4rem 0 1rem;}
+.sources input,.sources textarea,.solar-controls input[type=date] {
+  min-width:0; background:white; font:inherit; color:inherit; border:1px solid #d6d9ce; border-radius:.38rem;
+}
+.sources input,.sources textarea {padding:.6rem; font-size:.92rem; width:100%; line-height:1.5;}
+.sources textarea {resize:vertical; margin:.45rem 0;}
+.sources label {font-size:.84rem;font-weight:650;}
+.sources :is(input,textarea):focus-visible, .solar-controls input:focus-visible {outline:2px solid #61764e;outline-offset:2px;}
+#versions {font-size:.88rem; color:var(--muted);}
+.version {border-top:1px solid var(--rule); justify-content:space-between; padding:.45rem 0;}
+.version button {text-align:left; background:none; border:none; padding:.4rem; color:var(--ink); overflow-wrap:anywhere;}
+.version button:first-child {flex:1;}
+.version button:last-child {flex:none;color:#915b42;}
+.version small {display:block;margin-top:.3rem;color:var(--muted);}
+#library-status,#share-info,#ai-info {font-size:.85rem;color:#4c6243;}
+.model-panel {grid-template-rows:minmax(0,1fr) auto auto;}
+.solar-controls {background:#fcfcf8;border-top:1px solid #dadfd3; padding:.6rem 1.45rem; font-size:.8rem; color:#43523e;gap:.82rem;}
+.solar-date {display:flex;align-items:center;gap:.45rem;}
+.solar-controls input[type=date] {font-size:.78rem;padding:.25rem .4rem; font-variant-numeric:tabular-nums;}
+#solar-time {flex:1;min-width:3rem; height:1.65rem; margin:0; accent-color:#526b44; cursor:pointer;}
+#solar-clock {font-size:.91rem; font-weight:700; font-variant-numeric:tabular-nums;}
+#altitude {font-size:.78rem; min-width:4rem;text-align:right;}
+@media(max-width:1000px){
+  .masthead {padding-inline:.8rem;}
+  .brand {font-size:.87rem;gap:.2rem;}
+  .building-nav button {padding-inline:.34rem;font-size:.81rem;}
+  .project-actions {gap:.25rem;}
+  .project-actions button {padding-inline:.46rem;font-size:.81rem;}
+  .project-actions svg,.solar-date span {display:none;}
+  .solar-controls {gap:.45rem;padding:.35rem .75rem;}
+}
+@media(max-width:760px){
+  .model-panel {flex-basis:clamp(16.4rem,44dvh,24rem);}
+  .solar-controls {padding:.18rem .68rem;}
+  .project-actions {justify-self:end;}
+  .masthead {grid-template-columns:minmax(0,1fr) auto; padding-inline:.65rem;}
+  .building-nav {min-width:0;}
+  .solar-controls input[type=date] {font-size:.72rem;}
+  #solar-clock {font-size:.82rem;}
+  .sources {padding:1.15rem;}
+  .sources input,.sources textarea {font-size:1rem;}
+}
+@media(max-width:380px), (min-width:761px) and (max-width:840px){
+  #altitude {display:none;}
+  .brand svg {display:none;}
+  .project-actions button {padding-inline:.36rem;}
+  .building-nav button {font-size:.76rem;}
+}
+@media(max-width:760px) and (max-height:570px) {
+  .workspace {height:auto;}
+  .reading {overflow:visible;}
+  .model-panel {flex-basis:17rem;}
+}

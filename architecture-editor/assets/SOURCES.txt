@@ -3,3 +3,20 @@ Leafy Grass, Charlotte Baglioni — https://polyhaven.com/a/leafy_grass
 Concrete Floor 02, Rob Tuytel — https://polyhaven.com/a/concrete_floor_02
 
 These assets are available under CC0 1.0 — https://polyhaven.com/license
+
+PBR maps (CC0, color 2048px, OpenGL normals and roughness 1024px)
+https://docs.ambientcg.com/license/
+https://ambientcg.com/a/Travertine001
+https://ambientcg.com/a/Onyx001
+https://ambientcg.com/a/Marble012
+https://polyhaven.com/a/herringbone_parquet
+https://polyhaven.com/a/herringbone_brick
+https://polyhaven.com/a/red_brick
+https://polyhaven.com/a/wood_floor
+https://polyhaven.com/a/granite_tile
+https://polyhaven.com/a/volcanic_rock_tiles
+https://polyhaven.com/a/slate_floor
+https://polyhaven.com/a/terrazzo_tiles
+https://polyhaven.com/a/interior_tiles
+Concrete Floor 02 as above. Scale and colour adapted for illustration.
+Sun calculations: https://gml.noaa.gov/grad/solcalc/solareqns.PDF

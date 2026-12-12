@@ -1,3 +1,4 @@
+import { inferClause } from './intent.mjs';
 import { finishFromName, isCustomFinish, materialLabel, materialPatterns } from './finishes.mjs';
 import { barcelonaStory, farnsworthStory, glassHouseStory } from './stories.mjs';
 
@@ -102,7 +103,7 @@ const paragraphBreak = '␝';
 function clauses(text) {
   return text.normalize('NFC')
     .replace(/\r?\n[ \t]*\r?\n+/gu, `\n${paragraphBreak}\n`)
-    .replace(/(?:바꾸|늘리|넓히|좁히|높이|낮추|줄이|만들|옮기|이동하|변경하|설정하|마감하|바르|하)고(?=\s)/gu, '$&␞')
+    .replace(/(?:바꾸|늘리|넓히|좁히|높이|낮추|줄이|만들|옮기|이동하|변경하|설정하|마감하|바르|(?<!따뜻|아늑|포근|편안|깔끔|차분|투명|환|선명|고급스럽)하)고(?=\s)/gu, '$&␞')
     .split(/␞|\n|[!?。;]+|(?<!\d)\.(?=\s|$)|,(?!\d)|(?<!\s)\s+(?:그리고|그러고는|한편|또한)\s+/u)
     .map((part) => part.trim()).filter(Boolean);
 }
@@ -257,7 +258,7 @@ export function cylinderPlacement({ length, width, coreDiameter, coreX, coreZ })
   return { x, z, fitsX: Math.abs(x) + clearance <= length / 2, fitsZ: Math.abs(z) + clearance <= width / 2 };
 }
 
-export function interpret(input, previous, building = farnsworthHouse) {
+export function interpret(input, previous, building = farnsworthHouse, ai = true) {
   const base = building.original;
   previous ??= base;
   const tooLong = (message, text) => ({ state: { ...previous }, issues: [{ message, text: text.slice(0, 72) }] });
@@ -287,11 +288,20 @@ export function interpret(input, previous, building = farnsworthHouse) {
     changes.set(key, { value, text });
   };
 
-  for (const text of parts) {
-    if (text === paragraphBreak || sourceClauses.has(text)) {
+  const inferred = [];
+  for (const raw of parts) {
+    if (raw === paragraphBreak || sourceClauses.has(raw)) {
       context = null;
       continue;
     }
+    const seedClause = templates.some(({ prefix, suffix }) => raw.startsWith(prefix) && raw.endsWith(suffix));
+    // Korean can put the finish before the target, including names ending in 마루.
+    const fronted = /^(.{1,72}?)(?:을|를)\s+((?:테라스|실내|기단|거실|데크)\s*바닥)(?:에|에는)\s*(?:깔|깐|시공|입히|붙이)(?!지\s*(?:마|않))/u.exec(raw);
+    const suggestion = ai && !seedClause && !fronted && inferClause(raw, building.id);
+    const text = fronted && !/지\s*(?:마|않|말)/u.test(raw)
+      ? fronted[2]+'은 '+fronted[1]+'로 마감한다'
+      : suggestion ? suggestion.replace(/\.$/u,'') : raw;
+    if (suggestion) inferred.push({ raw, suggestion });
     const replacement = /대신에?|하지\s*말고|이?\s*아닌|말고/u.exec(text);
     const valueText = replacement ? text.slice(replacement.index + replacement[0].length) : text;
     if (/(?:하|바꾸|되|옮기|넓히|좁히|만들|높이|줄이|늘리|낮추|덮|깔)지\s*(?:않|마|말)/u.test(valueText)) continue;
@@ -332,7 +342,7 @@ export function interpret(input, previous, building = farnsworthHouse) {
     const part = finishPart.exec(text);
     const subject = part ? text.slice(0, part.index + part[0].length) : materialChange ? text.slice(0, materialChange.end) : text;
     const isDeck = /테라스|데크|현관\s*앞\s*발판/u.test(subject);
-    const isMain = /본체|집(?:은|의|을|\s)|건물|주택|실내|지붕|천장|기단|파빌리온/u.test(subject);
+    const isMain = /거실|주방\s*바닥|본체|집(?:은|의|을|\s)|건물|주택|실내|지붕|천장|기단|파빌리온/u.test(subject);
     const isStair = !part && /계단/u.test(subject);
     const isCore = /코어|주방\s*블록|원통/u.test(part?.[0] ?? subject);
     const isGlass = !part && /유리|창(?:문|호|을|의|은)|외벽/u.test(subject);
@@ -507,5 +517,9 @@ export function interpret(input, previous, building = farnsworthHouse) {
     for (const key of keys) next[key] = previous[key];
   }
 
-  return { state: next, issues };
+  for (const issue of issues) {
+    const match = inferred.find(entry => entry.suggestion === issue.text + '.');
+    if (match) issue.text = match.raw;
+  }
+  return inferred.length ? { state: next, issues, inferred } : { state: next, issues };
 }

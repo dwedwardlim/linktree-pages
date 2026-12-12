@@ -36,7 +36,11 @@
       <button type="button" data-building="glass-house" aria-pressed="false">글라스 하우스</button>
       <button type="button" data-building="barcelona-pavilion" aria-pressed="false">바르셀로나 파빌리온</button>
     </nav>
-    <button class="source-button" id="show-sources"><svg aria-hidden="true"><use href="#i-source" /></svg>도면과 출처</button>
+    <div class="project-actions">
+      <button class="quiet-button" id="show-sources"><svg aria-hidden="true"><use href="#i-source" /></svg>도면과 출처</button>
+      <button class="source-button" id="save-project">저장</button>
+      <button class="source-button primary" id="share-project">공유</button>
+    </div>
   </header>
 
   <main class="workspace">
@@ -54,7 +58,13 @@
             <button class="quiet-button" id="redo" disabled><svg aria-hidden="true"><use href="#i-undo" /></svg>다시 실행</button>
           </div>
         </div>
-        <p class="editor-instruction" id="editor-instruction">밑줄 친 값을 바꾸거나, 재료 이름과 색·질감을 적어 보세요.</p>
+        <div class="assist-row">
+          <button id="toggle-ai" aria-pressed="true">AI 해석</button>
+          <button id="open-ai" class="quiet-button">문장 제안</button>
+          <span id="draft-state" role="status"></span>
+        </div>
+        <p class="editor-instruction" id="editor-instruction">밑줄 친 값을 바꾸거나 “천장이 좀 답답해”처럼 적어 보세요.</p>
+        <div id="interpretations" hidden></div>
         <div id="prose" role="textbox" aria-multiline="true" aria-labelledby="editor-label" aria-describedby="editor-instruction" contenteditable="plaintext-only" spellcheck="false" class="prose"></div>
         <div class="issues" id="issues" aria-live="polite" hidden></div>
 
@@ -96,6 +106,12 @@
           </div>
         </div>
       </div>
+      <div class="solar-controls" id="solar-controls">
+        <label class="solar-date"><span>현지</span><input type="date" aria-label="건물 현지 날짜" min="1900-01-01" max="2199-12-31" id="solar-date"></label>
+        <input type="range" id="solar-time" min="0" max="1435" step="5" value="840" aria-label="건물 현지 시각">
+        <output for="solar-time" id="solar-clock">14:00</output>
+        <span id="altitude"></span>
+      </div>
       <div class="model-footer" aria-label="현재 모델 치수">
         <span class="foot-note" id="foot-note">HABS IL-1105 실측 기록</span>
         <dl class="model-dimensions">
@@ -107,12 +123,42 @@
     </section>
   </main>
 
+  <dialog class="sources" id="ai-dialog" aria-labelledby="ai-title">
+    <form method="dialog" class="sources-head"><h2 id="ai-title">AI 문장 제안</h2><button aria-label="닫기"><svg aria-hidden="true"><use href="#i-close" /></svg></button></form>
+    <p>원하는 분위기나 불편한 점을 적어 보세요. 이 기기에서 해석한 결과를 다듬어 본문에 추가할 수 있습니다.</p>
+    <label for="wish">바꾸고 싶은 점</label>
+    <textarea id="wish" maxlength="600" rows="3" placeholder="천장이 좀 답답해. 서쪽은 빛만 들어오면 좋겠어."></textarea>
+    <div class="prompt-samples"><button>아늑한 산장처럼</button><button>빛만 들어오게</button><button>천장을 더 높게</button></div>
+    <button id="suggest" class="source-button primary">문장 제안 받기</button>
+    <p role="status" id="ai-info"></p>
+    <label for="proposal">편집할 문장</label>
+    <textarea id="proposal" rows="3" maxlength="1000"></textarea>
+    <button id="insert-proposal" class="source-button primary" disabled>본문에 추가</button>
+  </dialog>
+  <dialog class="sources" id="library" aria-labelledby="library-title">
+    <form method="dialog" class="sources-head"><h2 id="library-title">내 저장본</h2><button aria-label="닫기"><svg aria-hidden="true"><use href="#i-close" /></svg></button></form>
+    <p id="library-note"></p>
+    <form id="save-version" class="inline-fields">
+      <input id="version-name" aria-label="저장본 이름" placeholder="저장본 이름" maxlength="50">
+      <button class="source-button primary">저장하기</button>
+    </form>
+    <p id="library-status" role="status"></p>
+    <div id="versions"></div>
+  </dialog>
+  <dialog class="sources" id="share-dialog" aria-labelledby="share-title">
+    <form method="dialog" class="sources-head"><h2 id="share-title">편집본 공유</h2><button aria-label="닫기"><svg aria-hidden="true"><use href="#i-close" /></svg></button></form>
+    <p>링크에 현재 건물의 본문 전체와 날짜, 시각, 카메라 시점과 보기 설정이 담깁니다. 링크를 가진 사람은 누구나 내용을 읽고 별도로 편집할 수 있습니다.</p>
+    <div class="inline-fields"><input id="share-url" readonly aria-label="공유 링크"><button class="source-button primary" id="copy-link" disabled>링크 복사</button></div>
+    <p id="share-info" role="status"></p>
+  </dialog>
+
   <dialog class="sources" id="sources" aria-labelledby="sources-title">
     <form method="dialog" class="sources-head"><h2 id="sources-title">도면과 출처</h2><button aria-label="닫기"><svg aria-hidden="true"><use href="#i-close" /></svg></button></form>
     <p id="source-description"></p>
     <dl class="survey-dimensions" id="source-measurements"></dl>
     <ul id="source-links"></ul>
     <p class="source-note">본문은 브라우저에서 해석합니다. 새 재료는 입력한 색과 질감, 이름에서 유추할 수 있는 특징을 바탕으로 근사합니다.</p>
+    <p>햇빛은 건물별 위치와 현지 시각을 기준으로 계산한 근사치입니다. 재료에는 <a href="assets/SOURCES.txt" target="_blank" rel="noopener noreferrer">공개 PBR 자료</a>를 활용하며 원건물의 실물 표본과 차이가 있습니다.</p>
   </dialog>
 </body>
 </html>
