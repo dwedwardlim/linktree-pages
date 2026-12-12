@@ -603,13 +603,28 @@ function hearSwing(p, heard, at) {
   if (p.swing < .04) p.swing = 0
 }
 
-// Choose the timekeeping surface once per phrase, including combined kit hits.
-function nextCymbal(player) {
-  if (!player.cymbalBars) {
-    player.cymbal = player.cymbal ? (player.cymbal === 'H' ? 'R' : 'H') : pick(['H', 'R'])
-    player.cymbalBars = pick([1, 2, 3])
+// Count one attack per instrument, including a piano chord as one event.
+// Compare the latest bar against this take's own density, in attacks per beat.
+function nextCymbal(player, heard, beat, meter) {
+  if (!player.cymbal) {
+    player.density = []
+    player.cymbal = 'H'
+    return player.cymbal
   }
-  player.cymbalBars--
+  const previous = player.plan
+  const beats = previous?.meter ?? meter
+  const span = (previous?.beat ?? beat) * beats
+  const events = heard.filter(e => e.age >= 0 && e.age < span && e.id !== 2)
+  const density = events.length / beats
+  const parts = new Set(events.map(e => e.id)).size
+  const memory = player.density
+  const baseline = memory.length ? memory.reduce((sum,n) => sum+n,0) / memory.length : density
+  // Separate thresholds leave the current surface in place for small changes.
+  const margin = Math.max(1.5 / beats, .11 * baseline)
+  if (parts < 2 || density < 1.4 || density <= baseline - margin) player.cymbal = 'H'
+  else if (density >= baseline + margin || (!memory.length && density >= 3.6)) player.cymbal = 'R'
+  memory.push(density)
+  if (memory.length > 4) memory.shift()
   return player.cymbal
 }
 const isCymbal = n => n === 'H' || n === 'R'
@@ -759,7 +774,7 @@ class Ensemble {
       downbeat: at, barEnd: at + meter * beat, beat, drift: 0,
       source, transitional, kicks: [] }
     if (player.id === 2) {
-      plan.cymbal = nextCymbal(player)
+      plan.cymbal = nextCymbal(player, heard, beat, meter)
       plan.kicks = player.free ? openingAccents(length) : drumPattern(heard, meter, beat, at)
     }
     if (player.id === 1) {
@@ -793,7 +808,13 @@ class Ensemble {
     const step = position % length
     const cadence = position < length ? 'dominant' : 'tonic'
     const plan = { meter, bpm, steps: Array(length), chord: chord(this.home, cadence === 'dominant' ? 7 : 0), cadence }
-    if (id === 2) plan.cymbal = step === 0 ? nextCymbal(player) : player.cymbal
+    if (id === 2) {
+      if (step === 0) {
+        const heard = listen(this.history, id, at - listeningDelay, 24)
+        nextCymbal(player, heard, duration * beatsToSteps, meter)
+      }
+      plan.cymbal = player.cymbal
+    }
     const notes = cadenceNotes(id, step, plan)
     const accent = step === 0 ? 1.12 : .65
     const hold = cadence === 'tonic' && notes.length && id !== 2
