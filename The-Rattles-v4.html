@@ -202,37 +202,53 @@ function predicts(events,at,dt,length){
   return seen(1)&&seen(2)
 }
 function near(note,pitch){return pitch+12*Math.round((note-pitch)/12)}
+function slotOffset(plan, step) {
+  const swing = plan.shuffle ? shuffleOffset(step) : 0
+  return (step + swing) * plan.beat / beatsToSteps +
+    plan.drift * Math.sin(Math.PI * step / beatsToSteps)
+}
+
+function pianoHold(plan, step, at, guitarBusy) {
+  const next = plan.comp.find(slot => slot > step)
+  const available = next == null ? plan.barEnd - at :
+    slotOffset(plan, next) - slotOffset(plan, step)
+  const room = Math.max(.04, available - Math.min(.035, available * .18))
+  const leading = step === plan.comp[0]
+  const beats = leading || guitarBusy ? (plan.round === developing ? 2 : 3) :
+    plan.comp.includes(step) ? pick([.5, 1, 1.5, 2]) : .5
+  return Math.min(room, beats * plan.beat)
+}
+
 function decideHit(p,plan,step,history,at,dt){
   const id=p.id,L=plan.steps.length,beat=dt*4
   const heard=listen(history,id,at-listeningDelay,dt*(2*L+2))
   const partner=heard.filter(e=>e.id===[2,3,0,1][id])
-  const expected=predicts(partner,at,dt,L)
-  const reply=partner.some(e=>e.age<dt*1.05 && e.at>p.lastAttack)
-  const busy=heard.filter(e=>e.age<beat && e.drum!=='H').length>=4
   const space=at-p.lastAttack>1.5*dt
-  const h=harmony(heard,p.current??plan.chord,beat)
+  const busy = heard.filter(e => e.age < beat && e.drum !== 'H').length >= 4
+  const reply = partner.some(e => e.age < dt * 1.05 && e.at > p.lastAttack)
   const recent = partner.filter(e => e.age < beat && e.drum !== 'H')
   const gap = !recent.length && partner.some(e => e.age >= beat && e.age < 2 * beat)
   const answer = gap && space && !busy && step % 4 === 2
   const leaveRoom = recent.length >= 2 && step % 4 !== 0
-  let notes=[]
+  let notes = [], hold
   if(id===2){
     if (plan.shuffle && step % 2 === 1) return { notes, drumPitch: null }
-    const changed=p.current && h.confidence>.09 && h.best.label!==p.current.label
-    if (answer) notes = ['T']
-    else if(step===6 && p.bar>=2)notes=busy?[]:['H']
-    else if(step===0 || expected || (step===6 && p.bar<2) ||
-      (reply && space && !busy && partner[0].accent>.65))notes=['K','H']
-    else if(step%8===4)notes=['S','H']
-    else if(changed && !busy && space)notes=['T']
-    else if(step%4===0 || (!busy && step%2===0))notes=['H']
-    const sixteenthFill = !plan.shuffle && p.bar % 2 === 1 && step >= L - 4
-    const shuffleHat = plan.shuffle && step % 4 === 2
-    if ((sixteenthFill || shuffleHat) && !notes.includes('H')) notes.push('H')
+    const beatIndex = Math.floor(step / beatsToSteps)
+    const backbeat = step % beatsToSteps === 0 &&
+      ([5,6].includes(plan.meter) ? [1,4].includes(beatIndex) : beatIndex % 2 === 1)
+    const fill = plan.round === developing && p.bar % 2 === 1 && step >= L - 2
+    const pickup = step === L - 2 && predicts(partner, at, dt, L)
+    const anticipate = plan.round === developing && step === 3 && partner.some(e =>
+      Math.abs(at - e.at - beat * plan.meter) < dt * .65)
+    if (plan.kicks.includes(step) || pickup || anticipate) notes = ['K','H']
+    else if (backbeat) notes = ['S','H']
+    else if (fill || (answer && step === L - 2)) notes = ['T']
+    else if (step % 4 === 0 || (!busy && step % 2 === 0) || (plan.shuffle && step % 4 === 2)) notes = ['H']
   } else if(id===1){
     const planned = plan.comp.includes(step)
     const first = step === plan.comp[0]
-    if (plan.round === opening ? planned : first || (planned && !leaveRoom) || answer) {
+    const respond = answer && at >= (p.heldUntil ?? 0) && !plan.comp.some(slot => Math.abs(slot - step) <= 1)
+    if (plan.round === opening ? planned : first || (planned && !leaveRoom) || respond) {
       const c = plan.chord
       const low=heard.find(e=>e.id===0 && e.age<beat)
       const guitar=partner[0]?.age<beat?partner[0].pitches[0]:90
@@ -243,23 +259,27 @@ function decideHit(p,plan,step,history,at,dt){
         const midi=near(Math.max(53,Math.min(65,target)),n)
         return Math.abs(midi-guitar)<4 && midi>=60?midi-12:midi
       }).sort((a,b)=>a-b)
-      if(notes.length)p.voicing=notes
+      if (notes.length) {
+        p.voicing = notes
+        hold = pianoHold(plan, step, at, recent.length >= 2)
+        p.heldUntil = at + hold
+      }
     }
   } else if (plan.seedSlots?.includes(step)) {
-    const pool=h.shared, last=p.lead??72
+    const pool=plan.chord.notes, last=p.lead??72
     const target=Math.max(67,Math.min(77,last))
     const index = plan.seedSlots.indexOf(step)
     const degree = p.motif[(index + p.bar + Math.floor(index / p.motif.length)) % p.motif.length]
-    const preferred = h.best.notes[degree]
+    const preferred = plan.chord.notes[degree]
     const cost=n=>Math.abs(n-target)-(pc(n)===preferred?4:0)+(n===last&&!reply?3:0)
     p.lead=pool.map(n=>near(target,n)).sort((a,b)=>cost(a)-cost(b))[0]
     notes=[p.lead]
   }
   if(notes.length){
     if(notes[0]!=='H')p.lastAttack=at
-    p.current=id===1?plan.chord:h.best
+    p.current=plan.chord
   }
-  return {notes,drumPitch:null}
+  return {notes, hold, drumPitch:null}
 }
 
 const opening = 0
@@ -324,13 +344,11 @@ function learnComp(heard, key, meter, beat, downbeat) {
 
 function fitLoopNote(player, plan, motifSlot, history, at, duration) {
   const { source, index } = plan.motif[motifSlot]
-  if (plan.round === opening) return { note: source, tones: [pc(source)] }
 
   const beat = duration * beatsToSteps
   const heard = listen(history, player.id, at - listeningDelay, 2.2 * beat)
-  const estimate = harmony(heard, player.current ?? plan.chord, beat)
-  const piano = heard.find(event => event.id === 1 && event.pitches.length >= 2 && event.age < 1.6 * beat)
-  const tones = piano ? [...new Set(piano.pitches.map(pc))] : estimate.shared
+  const piano = heard.find(event => event.id === 1 && event.at >= plan.downbeat && event.pitches.length >= 2)
+  const tones = piano && motifSlot > 0 ? [...new Set(piano.pitches.map(pc))] : plan.chord.notes
   const remembered = player.loopNotes?.[index] ?? source
   const previousSource = plan.motif[motifSlot - 1]?.source
   const direction = previousSource == null ? 0 : Math.sign(source - previousSource)
@@ -340,11 +358,11 @@ function fitLoopNote(player, plan, motifSlot, history, at, duration) {
   const note = tones.includes(pc(source)) ? source : candidates.reduce((a, b) => cost(a) <= cost(b) ? a : b)
   player.loopNotes ??= []
   player.loopNotes[index] = note
-  player.current = estimate.best
+  player.current = plan.chord
   return { note, tones }
 }
 
-function planBassRiff(player, plan, history, at, speed) {
+function planBassRiff(player, plan) {
   player.riff ??= {
     offbeat: pick([2, 3]),
     variation: pick(range(4)),
@@ -352,33 +370,21 @@ function planBassRiff(player, plan, history, at, speed) {
   }
   const { offbeat, variation, degrees } = player.riff
   const { length } = plan.steps
-  let reply = offbeat
-  if (plan.round !== opening) {
-    const step = 15 * plan.stretch / (plan.bpm * speed)
-    const heard = listen(history, player.id, at - listeningDelay, 2 * length * step)
-    const piano = heard.find(event => event.id === 1 && event.pitches.length >= 3 && event.age < length * step)
-    if (piano) plan.chord = harmony([piano], plan.chord, beatsToSteps * step).best
-
-    if (!plan.shuffle) {
-      // Follow one nearby kick while keeping the other riff accents.
-      const kicks = heard.filter(event => event.kick).map(event => {
-        const slot = Math.round((event.at - at) / step)
-        return (slot % length + length) % length
-      })
-      reply = kicks.find(slot => Math.abs(slot - offbeat) <= 1) ?? offbeat
-    }
-  }
   const middle = Math.floor(plan.meter / 2) * beatsToSteps
   let slots
   if (plan.shuffle) {
     const endings = [[], [length - 2], [middle + 2, length - 2], [middle + 2, length - 4, length - 2]]
-    slots = [0, 2, 4, ...endings[variation]]
+    slots = [0, 2, ...endings[variation]]
   } else {
     const run = [middle + 1, middle + 2, middle + 3]
     const endings = [[middle + 2], [middle + 1, length - 2], [...run, length - 2], [...run, length - 3, length - 2, length - 1]]
     const pattern = plan.round === developing ? Math.max(2, variation) : variation
-    slots = [0, reply, ...endings[pattern]]
+    slots = [0, offbeat, ...endings[pattern]]
   }
+  // The riff can move between the kit accents. Give group starts their own space.
+  const shared = plan.kicks
+  slots = [...new Set([...shared, ...slots.filter(slot =>
+    !shared.some(kick => Math.abs(kick - slot) === 1) || plan.round === developing)])].sort((a,b) => a-b)
   const [root, third, fifth, seventh] = plan.chord.notes
   const lowRoot = near(36, root)
   const intervals = [0, pc(third - root), pc(fifth - root), pc(seventh - root) - 12, 12]
@@ -386,14 +392,25 @@ function planBassRiff(player, plan, history, at, speed) {
   slots.forEach((slot, i) => {
     let degree = i === 0 ? degrees[0] : degrees[1 + (i - 1) % 3]
     if (i === slots.length - 1 && plan.round === developing && player.bar % 2 === 1) degree = degree === 1 ? 2 : 1
+    if (shared.includes(slot)) degree = slot === 0 ? 0 : 2
     riff[slot] = { note: lowRoot + intervals[degree], sixteenth: slots[i + 1] === slot + 1 }
   })
   return riff
 }
 
+// All four parts subdivide the same eighth-note swing, including sixteenth runs.
 function shuffleOffset(slot) {
-  // Delay the offbeat eighth to two thirds of a beat, preserving the next beat.
-  return slot % beatsToSteps === 2 ? 2 / 3 : 0
+  return [0, 1/3, 2/3, 1/3][slot % beatsToSteps]
+}
+
+// Group odd meters as 3+2 and 2+2+3. Let a bass pickup return as a kick.
+function grooveKicks(meter, recent, beat, at, previousBar) {
+  const groups = {3:[0,2], 4:[0,2], 5:[0,3], 6:[0,3], 7:[0,2,4]}
+  const slots = groups[meter].map(group => group * beatsToSteps)
+  const pickup = recent.some(e => e.id === 0 && e.at >= previousBar &&
+    at - e.at > .27 * beat && at - e.at < .65 * beat)
+  if (pickup && slots.at(-1) !== (meter - 1) * beatsToSteps) slots.push(meter * beatsToSteps - 2)
+  return slots
 }
 
 function phraseComplete(heard, bars, beat) {
@@ -446,6 +463,10 @@ class Ensemble {
     this.countIn = { kind: 'countIn', at, beatSeconds }
     this.songStart = this.anchor = at + 4 * beatSeconds
     this.formAt = this.songStart + this.meter * beatSeconds
+    this.kicks = grooveKicks(this.meter, [], beatSeconds, this.anchor, this.anchor)
+    this.harmony = chord(this.home, 0)
+    this.barNumber = 0
+    this.barSpeed = speed
     for (const player of this.players) {
       player.at = this.songStart
       player.bar = 0
@@ -470,6 +491,9 @@ class Ensemble {
     if (this.pending) this.pending.at += seconds
     this.formAt += seconds
     this.anchor += seconds
+    for (const player of this.players) {
+      if (player.plan) player.plan.barEnd += seconds
+    }
   }
 
   followKit(at, speed) {
@@ -518,48 +542,61 @@ class Ensemble {
       this.section++
       this.sectionBars = 0
     }
+    this.barNumber++
+    this.kicks = grooveKicks(this.meter, heard, beat, at, this.anchor)
     this.anchor = at
     this.formAt = at + this.meter * beat
+    this.barSpeed = speed
+    // Infer the next shared harmony from the previous bass and melody.
+    // A change of section gives the band a fresh comping pattern.
+    if (!this.comp || this.sectionBars === 0) {
+      this.comp = learnComp(heard, this.home, this.meter, beat, at)
+    }
+    const loop = this.comp
+    let degree = loop.degrees[loop.index++ % loop.degrees.length]
+    if (this.section === opening) degree = this.players[1].progression[this.barNumber % 4]
+    if (this.section === developing && this.sectionBars % 2 === 1) {
+      const supported = harmony(heard, this.harmony, beat)
+      const alternative = pc(supported.best.notes[0] - this.home)
+      if (alternative && chordTypes[alternative]) degree = alternative
+    }
+    this.harmony = chord(this.home, degree)
+    for (const p of this.players) {
+      p.bar++
+      p.step = 0
+      p.plan = null
+      // Small offsets keep the bass just behind the kick and let the comp breathe.
+      const lag = [.004, .013, 0, .009][p.id]
+      const residual = clamp((this.pulseBpm / p.bpm - 1) * beat, -.01, .015)
+      const settlingIn = this.barNumber === 1 && (p.id === 1 || p.id === 3)
+      p.at = at + Math.max(0, lag + (p.id === 2 ? 0 : residual) + (settlingIn ? .037 : 0))
+    }
     return { kind: 'form', at, round: this.section }
   }
 
   nextMeasure(player, at, speed) {
     if (player.bar > 0) followPartner(player, this.history, at, speed)
-    let stretch = 1
-    if (this.section >= settling) {
-      player.bpm += clamp((this.pulseBpm - player.bpm) * .47, -10, 10)
-      player.meter = this.meter
-      const beat = 60 / (this.pulseBpm * speed)
-      const duration = player.meter * 60 / (player.bpm * speed)
-      const predicted = at + duration
-      const target = this.anchor + Math.round((predicted - this.anchor) / beat) * beat
-      stretch += clamp((target - predicted) * .32 / duration, -.025, .025)
-    }
-
-    const key = this.section === opening ? player.key : this.home
+    // The opening line can cross the kit's beat. Fit it into the same span,
+    // then bring the players together without cutting the two-bar guitar motif.
+    const exploring = this.barNumber === 0 && (player.id === 1 || player.id === 3)
+    if (!exploring) player.meter = this.meter
+    const beat = (this.formAt - this.anchor) / player.meter
+    // Offset the internal subdivisions slightly, then rejoin on the downbeat.
+    const pull = this.section === opening ? .78 : .95
+    player.bpm += (this.pulseBpm - player.bpm) * pull
     const length = player.meter * beatsToSteps
-    let degree = player.progression[player.bar % player.progression.length], comp
-    if (player.id === 1 && this.section === opening) {
-      degree = pick(Object.keys(chordTypes).map(Number).filter(candidate => candidate !== player.lastDegree))
-      player.lastDegree = degree
-      comp = openingComp(player, length)
-    } else if (player.id === 1) {
-      const beat = 60 / (this.pulseBpm * speed)
-      const heard = listen(this.history, player.id, at - listeningDelay, 2 * this.meter * beat)
-      player.compLoop ??= learnComp(heard, key, player.meter, beat, this.anchor)
-      const loop = player.compLoop
-      degree = loop.degrees[loop.index++ % loop.degrees.length]
-      const low = heard.find(e => e.id === 0 && e.age < beat && e.held > .35 * beat && e.accent > .6)
-      if (low) {
-        const bassDegree = pc(low.pitches[0] - key)
-        if (player.progression.includes(bassDegree)) degree = bassDegree
-      }
-      comp = loop.slots
+    const drift = clamp((this.pulseBpm / player.bpm - 1) * beat, -.022, .022)
+    const shuffle = this.section === settling || this.section === returning
+    const plan = {meter: player.meter, bpm: 60 / (beat * this.barSpeed), steps: Array(length),
+      chord: this.harmony, round: this.section, shuffle, kicks: this.kicks,
+      downbeat: this.anchor, barEnd: this.formAt, beat, drift}
+    if (player.id === 1) {
+      const comp = this.section === opening ? openingComp(player, length) : this.comp.slots
+      const together = !exploring && this.sectionBars % 2 === 0
+      plan.comp = together ? [0, ...comp.slice(1)] : comp
     }
-    const shuffle = (player.id === 0 || player.id === 2) && (this.section === settling || this.section === returning)
-    const plan = { meter: player.meter, bpm: player.bpm, steps: Array(length), chord: chord(key, degree), stretch, round: this.section, comp, shuffle }
     if (player.id === 0) {
-      plan.bassRiff = planBassRiff(player, plan, this.history, at, speed)
+      plan.bassRiff = planBassRiff(player, plan)
     } else if (player.id === 3) {
       if (player.bar < guitarPhraseBars) plan.seedSlots = openingGuitarSlots(length)
       else {
@@ -592,22 +629,17 @@ class Ensemble {
     if (this.formAt <= player.at) return this.advanceForm(this.formAt, speed)
 
     const { id, at } = player
-    if (player.plan && player.step === player.plan.steps.length) {
-      player.bar++
-      player.step = 0
-      player.plan = null
-    }
     player.plan ??= this.nextMeasure(player, at, speed)
     const { bar, plan } = player
     const step = player.step++
-    const duration = 15 * plan.stretch / (plan.bpm * speed)
+    const duration = plan.beat / beatsToSteps
     const motifSlot = plan.motif?.findIndex(entry => entry.slot === step) ?? -1
     const motifEntry = plan.motif?.[motifSlot]
     const bassHit = plan.bassRiff?.[step]
-    let notes, drumPitch, loopTones
+    let notes, drumPitch, loopTones, hold
     if (plan.bassRiff) {
       notes = bassHit ? [bassHit.note] : []
-      if (!bassHit && step % beatsToSteps === 2 && at - player.lastAttack > 1.5 * duration) {
+      if (plan.round === developing && !bassHit && step % beatsToSteps === 2 && at - player.lastAttack > 1.5 * duration) {
         const beat = duration * beatsToSteps
         const heard = listen(this.history, id, at - listeningDelay, 2 * beat)
         const kicks = heard.filter(event => event.kick)
@@ -620,7 +652,7 @@ class Ensemble {
       notes = []
       let playSlot = motifSlot
       // Answer a pause in the comp with a short echo between motif notes.
-      if (!motifEntry && plan.round !== opening && !plan.reprise &&
+      if (!motifEntry && plan.round === developing &&
           step % beatsToSteps === 2 && at - player.lastAttack > 1.5 * duration &&
           !plan.motif.some(entry => entry.slot === step + 1)) {
         const beat = duration * beatsToSteps
@@ -634,8 +666,10 @@ class Ensemble {
         player.lastAttack = at
         player.lead = hit.note
       }
-    } else ({ notes, drumPitch } = decideHit(player, plan, step, this.history, at, duration))
-    const accent = (.96 + .08 * Math.random()) * (step === 0 ? 1.18 : step % 4 === 0 ? .81 : step % 2 ? .36 : .49)
+    } else ({ notes, drumPitch, hold } = decideHit(player, plan, step, this.history, at, duration))
+    const sharedAccent = plan.kicks.includes(step) && (id === 0 || id === 2)
+    const weight = step === 0 ? 1.18 : sharedAccent ? .95 : step % 4 === 0 ? .81 : step % 2 ? .36 : .49
+    const accent = (.96 + .08 * Math.random()) * weight
     if (plan.seedSlots && notes.length) {
       this.motif.push({ bar, slot: step, note: notes[0], index: this.motif.length })
     }
@@ -647,10 +681,10 @@ class Ensemble {
     }
     const nextGuitarSlot = plan.seedSlots?.find(slot => slot > step) ?? plan.motif?.[motifSlot + 1]?.slot
     const quickGuitar = id === 3 && notes.length && nextGuitarSlot === step + 1
-    const hold = bassHit?.sixteenth || quickGuitar ? duration : undefined
+    if (bassHit?.sixteenth || quickGuitar) hold = duration
     this.rememberAttack(id, at, notes, accent, duration, muted, hold)
-    const swing = plan.shuffle ? shuffleOffset(step + 1) - shuffleOffset(step) : 0
-    player.at += duration * (1 + swing)
+    player.at = player.step === plan.steps.length ? Infinity :
+      at + slotOffset(plan, step + 1) - slotOffset(plan, step)
     return { kind: 'step', id, at, round: plan.round, bar, step, accent, notes, drumPitch, duration, hold, plan,
       harmony: player.current?.label ?? plan.chord.label,
       loopIndex: motifEntry?.index ?? null, loopTones,
@@ -763,16 +797,50 @@ function setup(){
    buffers[2].stick = stick
  }
 }
+// Crossfade the resonant portion of the 2.2 s samples for longer holds.
+const pianoTails = new WeakMap()
+function sustainPiano(src, original, gain, level, at, hold) {
+  const rate = original.sampleRate
+  const loopStart = Math.round(.88 * rate)
+  const loopEnd = Math.round(1.42 * rate)
+  const fade = Math.round(.24 * rate)
+  if (!pianoTails.has(original)) {
+    const tail = ac.createBuffer(1, loopEnd, rate)
+    const samples = tail.getChannelData(0)
+    samples.set(original.getChannelData(0).subarray(0, loopEnd))
+    const energy = end => samples.subarray(end - fade, end).reduce((sum, n) => sum + n*n, 0)
+    const boost = Math.sqrt(energy(loopStart) / Math.max(1e-9, energy(loopEnd)))
+    for (let i = loopStart; i < loopEnd; i++) {
+      samples[i] *= boost ** ((i - loopStart) / (loopEnd - loopStart))
+    }
+    for (let i = 0; i < fade; i++) {
+      const angle = Math.PI * .5 * i / fade
+      const index = loopEnd - fade + i
+      samples[index] = samples[index] * Math.cos(angle) +
+        samples[loopStart - fade + i] * Math.sin(angle)
+    }
+    pianoTails.set(original, tail)
+  }
+  src.buffer = pianoTails.get(original)
+  src.loopStart = loopStart / rate
+  src.loopEnd = loopEnd / rate
+  src.loop = true
+  gain.setValueAtTime(level, at + src.loopStart / src.playbackRate.value)
+  gain.exponentialRampToValueAtTime(level * .58, at + hold)
+}
+
 function play(i,n,t,step,dt,accent,noteHold){
  const samples=buffers[i],root=i===2?n:Object.keys(samples).reduce((a,b)=>Math.abs(n-a)<=Math.abs(n-b)?a:b)
  const src=ac.createBufferSource(),g=ac.createGain()
- src.buffer=samples[root]
  src.playbackRate.value=i===2?1+(Math.random()-.5)*.016:2**((n-root)/12)
  const vol=[.39,.11,{K:.57,S:.41,H:step%2?.13:.22,T:.36,stick:.48}[n],.28][i]
  g.gain.setValueAtTime(vol*accent,t)
+ const longPiano = i === 1 && noteHold * src.playbackRate.value > 1.25
+ if (longPiano) sustainPiano(src, samples[root], g.gain, vol * accent, t, noteHold)
+ else src.buffer = samples[root]
  if(i!==2){
  const hold = noteHold ?? dt * [2.2,2.7,0,2][i]
- const release = noteHold != null ? Math.min(.025, dt * .1) : i === 1 ? .16 : .09
+ const release = i === 1 ? Math.min(.085, hold * .18) : noteHold != null ? Math.min(.025, dt * .1) : .09
  g.gain.setTargetAtTime(0,t+hold,release)
  if(i!==1){
  if(voices[i]){voices[i].cancelScheduledValues(t);voices[i].setTargetAtTime(0,t,.022)}
@@ -780,6 +848,7 @@ function play(i,n,t,step,dt,accent,noteHold){
  }
  }
  src.connect(g).connect(channels[i]);src.start(t)
+ if (longPiano) src.stop(t + noteHold + .55)
  src.onended=()=>{src.disconnect();g.disconnect()}
 }
 const phaseNotes = [
@@ -1001,7 +1070,7 @@ document.addEventListener('keydown', event => {
   if (event.code === 'ArrowRight' || event.code === 'ArrowLeft') {
     event.preventDefault()
     speed = Math.max(.75, Math.min(1.35, speed + (event.code === 'ArrowRight' ? .12 : -.12)))
-    if (started) tempo.textContent = `${Math.round(ensemble.players[3].bpm * speed)} BPM`
+    if (started) tempo.textContent = `${Math.round(ensemble.pulseBpm * speed)} BPM`
   }
   if (/^[1-4]$/.test(event.key)) {
     const id = Number(event.key) - 1
