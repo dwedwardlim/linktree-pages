@@ -1,11 +1,14 @@
 import { createViewer } from './scene.mjs';
 import { catalog } from './catalog.mjs';
 import { finishAppearance, isCustomFinish, materialLabel } from './finishes.mjs';
-import { farnsworthHouse, interpret, isMaterialWord } from './state.mjs';
+import { farnsworthHouse, interpret, isMaterialWord, maxTextLength } from './state.mjs';
 
 const element = (id) => document.getElementById(id);
 const editor = element('prose');
 const undo = element('undo');
+const redo = element('redo');
+const resetStory = element('reset-story');
+const checkIssues = element('check-issues');
 const issues = element('issues');
 const status = element('view-status');
 const editedView = element('view-edited');
@@ -89,27 +92,34 @@ function displayModel(keys = [], redraw = true) {
 function selectPhrase(phrase) {
   editor.focus();
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-  let node = walker.nextNode();
-  while (node) {
-    const offset = node.textContent.indexOf(phrase);
-    if (offset !== -1) {
-      const range = document.createRange();
-      range.setStart(node, offset);
-      range.setEnd(node, offset + phrase.length);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      node.parentElement.scrollIntoView({ block: 'nearest' });
-      return;
-    }
-    node = walker.nextNode();
+  const nodes = [];
+  let text = '';
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!node.length) continue;
+    nodes.push({ node, start: text.length });
+    text += node.data;
   }
+  const index = text.indexOf(phrase);
+  if (!phrase || index < 0) return;
+  const end = index + phrase.length;
+  const first = nodes.find((item) => item.start + item.node.length > index);
+  const last = nodes.find((item) => item.start + item.node.length >= end);
+  const range = document.createRange();
+  range.setStart(first.node, index - first.start);
+  range.setEnd(last.node, end - last.start);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  const reading = editor.closest('.reading');
+  reading.scrollTop += range.getBoundingClientRect().top - reading.getBoundingClientRect().top - reading.clientHeight / 3;
 }
 
 function showIssues() {
   const { result } = session;
   issues.replaceChildren();
-  issues.hidden = !result.issues.length;
+  issues.hidden = checkIssues.hidden = !result.issues.length;
+  checkIssues.textContent = '문장 확인 ' + result.issues.length + (result.issues.length === 10 ? '+' : '') + '건';
   for (const { message, text } of result.issues) {
     const control = document.createElement('button');
     const quote = document.createElement('span');
@@ -126,6 +136,7 @@ function applyText(text, fallback = session.result.state) {
   const previous = session.result.state;
   session.result = interpret(text, fallback, selected.building);
   session.appliedText = text;
+  syncHistoryButtons();
   const modified = Object.keys(selected.building.original).filter((key) => previous[key] !== session.result.state[key]);
   showIssues();
   displayModel(modified, modified.length > 0);
@@ -143,13 +154,44 @@ function updateViewButtons() {
   originalView.setAttribute('aria-pressed', session.mode === 'original');
 }
 
-function remember(text) {
-  const { history, appliedText, result } = session;
-  if (history.at(-1)?.text !== text) {
-    history.push({ text, state: appliedText === text ? result.state : interpret(text, result.state, selected.building).state });
+function syncHistoryButtons() {
+  undo.disabled = !session.history.length;
+  redo.disabled = !session.future.length;
+  resetStory.disabled = session.observed === selected.building.story;
+}
+
+function saveSnapshot(stack, text) {
+  if (stack.at(-1)?.text === text) return;
+  const { appliedText, result } = session;
+  const state = appliedText === text ? result.state : interpret(text, result.state, selected.building).state;
+  stack.push({ text, state });
+  // Preserve a single oversized paste for undo without retaining 100 copies of it.
+  let size = 0;
+  for (let i = stack.length - 1; i >= 0; i--) {
+    size += stack[i].text.length;
+    if (stack.length - i > 100 || (size > maxTextLength * 100 && i < stack.length - 1)) {
+      stack.splice(0, i + 1);
+      break;
+    }
   }
-  if (history.length > 100) history.shift();
-  undo.disabled = false;
+}
+
+function remember(text) {
+  saveSnapshot(session.history, text);
+  session.future.length = 0;
+  syncHistoryButtons();
+}
+
+function restoreSnapshot(from, to) {
+  if (composing || !from.length) return;
+  clearTimeout(timer);
+  saveSnapshot(to, session.observed);
+  const snapshot = from.pop();
+  session.observed = snapshot.text;
+  writeEditor(snapshot.text);
+  lastInput = -Infinity;
+  view('edited');
+  applyText(snapshot.text, snapshot.state);
 }
 
 function isDirectEdit(previous, current) {
@@ -167,6 +209,7 @@ function isDirectEdit(previous, current) {
 function inputChanged(event) {
   if (composing) return;
   const next = readEditor();
+  resetStory.disabled = next === selected.building.story;
   const previous = session.observed;
   if (next === previous) {
     if (session.appliedText !== next) {
@@ -182,7 +225,7 @@ function inputChanged(event) {
   lastInput = now;
   clearTimeout(timer);
   view('edited');
-  if (isDirectEdit(previous, next)) {
+  if (next.length <= maxTextLength && previous.length <= maxTextLength && isDirectEdit(previous, next)) {
     applyText(next);
   } else {
     statusText('문장 읽는 중', true);
@@ -216,7 +259,7 @@ function renderSources() {
     link.textContent = label;
     link.href = href;
     link.target = '_blank';
-    link.rel = 'noopener';
+    link.rel = 'noopener noreferrer';
     row.append(link);
     return row;
   });
@@ -260,7 +303,7 @@ function selectBuilding(id) {
   const { building, title, name, architect, location, year } = entry;
   if (!sessions.has(id)) {
     sessions.set(id, {
-      observed: building.story, appliedText: building.story, mode: 'edited', history: [],
+      observed: building.story, appliedText: building.story, mode: 'edited', history: [], future: [],
       roofVisible: true, drawingRoofVisible: false,
       result: { state: building.original, issues: [] },
     });
@@ -282,7 +325,7 @@ function selectBuilding(id) {
   buildingButtons.forEach((button) => button.setAttribute('aria-pressed', button.dataset.building === id));
   writeEditor(session.observed);
   editor.closest('.reading').scrollTop = 0;
-  undo.disabled = !session.history.length;
+  syncHistoryButtons();
   updateViewButtons();
   roofButton.hidden = !viewer;
   updateRoofVisibility();
@@ -300,17 +343,28 @@ editor.addEventListener('input', inputChanged);
 editor.addEventListener('compositionstart', () => { composing = true; clearTimeout(timer); });
 editor.addEventListener('compositionend', () => { composing = false; inputChanged(); });
 editor.addEventListener('blur', () => { lastInput = -Infinity; });
-undo.addEventListener('click', () => {
-  const { history } = session;
-  if (!history.length) return;
+undo.addEventListener('click', () => restoreSnapshot(session.history, session.future));
+redo.addEventListener('click', () => restoreSnapshot(session.future, session.history));
+resetStory.addEventListener('click', () => {
   clearTimeout(timer);
-  const snapshot = history.pop();
-  session.observed = snapshot.text;
-  writeEditor(session.observed);
+  remember(session.observed);
   lastInput = -Infinity;
-  undo.disabled = !history.length;
+  session.observed = selected.building.story;
+  writeEditor(session.observed);
   view('edited');
-  applyText(session.observed, snapshot.state);
+  applyText(session.observed);
+  editor.closest('.reading').scrollTop = 0;
+});
+editor.addEventListener('keydown', (event) => {
+  if (event.isComposing || composing || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+  if (event.code !== 'KeyZ' && event.code !== 'KeyY') return;
+  event.preventDefault();
+  if (event.shiftKey || event.code === 'KeyY') redo.click();
+  else undo.click();
+});
+checkIssues.addEventListener('click', () => {
+  issues.querySelector('button')?.focus({ preventScroll: true });
+  issues.scrollIntoView({ block: 'nearest' });
 });
 editedView.addEventListener('click', () => view('edited'));
 originalView.addEventListener('click', () => view('original'));

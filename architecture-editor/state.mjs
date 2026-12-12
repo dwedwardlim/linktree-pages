@@ -95,13 +95,15 @@ const dimensions = [
 const ranges = {
   length: [12, 45], width: [5, 22], height: [2.3, 8], deckLength: [8, 35], deckWidth: [2.5, 24],
 };
+export const maxTextLength = 30000;
+const maxClauseLength = 1200;
 const paragraphBreak = '␝';
 
 function clauses(text) {
   return text.normalize('NFC')
     .replace(/\r?\n[ \t]*\r?\n+/gu, `\n${paragraphBreak}\n`)
     .replace(/(?:바꾸|늘리|넓히|좁히|높이|낮추|줄이|만들|옮기|이동하|변경하|설정하|마감하|바르|하)고(?=\s)/gu, '$&␞')
-    .split(/␞|\n|[!?。;]+|(?<!\d)\.(?=\s|$)|,(?!\d)|\s+(?:그리고|그러고는|한편|또한)\s+/u)
+    .split(/␞|\n|[!?。;]+|(?<!\d)\.(?=\s|$)|,(?!\d)|(?<!\s)\s+(?:그리고|그러고는|한편|또한)\s+/u)
     .map((part) => part.trim()).filter(Boolean);
 }
 
@@ -130,7 +132,7 @@ function getQuantity(text, implicit = false) {
   const name = match.groups.unit?.toLowerCase() ?? 'm';
   const factors = { mm: .001, 밀리미터: .001, cm: .01, 센티: .01, 센티미터: .01, km: 1000, 킬로미터: 1000, ft: .3048, 피트: .3048, in: .0254, 인치: .0254 };
   if (!Number.isFinite(number)) return null;
-  return { number: number * (factors[name] ?? 1), name, index: match.index };
+  return { number: number * (factors[name] ?? 1), name, end: match.index + match[0].length };
 }
 
 function round(number) {
@@ -145,15 +147,21 @@ function measurement(text, base, implicit) {
   if (!quantity) return undefined;
   const { number, name } = quantity;
   if (name === '배') return base * number;
-  const shrink = /줄이|줄여|좁히|좁게|짧게|낮추|낮게|감소/u.test(text);
-  if (name === '%' || name === '퍼센트') return /로|가 되/u.test(text.slice(quantity.index)) && !/더|줄|늘|넓|높|증가|감소/u.test(text) ? base * number / 100 : base * (1 + number / 100 * (shrink ? -1 : 1));
-  const target = /(?:m|미터|센티|피트|인치)(?:\s*정도)?\s*(?:로|에|가|다|의)/iu.test(text);
-  const relative = /만큼|더|추가/u.test(text) || (!target && /늘리|늘려|줄이|줄여|낮추|좁히|확장|감소/u.test(text));
+  const shrink = /줄[이여인]|좁[히혀힌게]|짧게|낮[추춰춘게]|감소/u.test(text);
+  const target = /^\s*(?:정도\s*)?(?:으?로|에|가|다|의)/u.test(text.slice(quantity.end));
+  if (name === '%' || name === '퍼센트') {
+    return target ? base * number / 100 : base * (1 + number / 100 * (shrink ? -1 : 1));
+  }
+  const relative = !target && (shrink || /만큼|더|추가|늘[리려린]|넓[히혀힌]|높[이여인]|확장|증가/u.test(text.slice(quantity.end)));
   return relative ? base + number * (shrink ? -1 : 1) : number;
 }
 
 function byPattern(table, text) {
   return Object.entries(table).find(([, pattern]) => pattern.test(text))?.[0];
+}
+
+function readColor(text) {
+  return text.match(/#[0-9a-f]{6}\b/i)?.[0] ?? byPattern(colors, text);
 }
 
 function namedReplacement(text, currentValues) {
@@ -176,7 +184,7 @@ function namedReplacement(text, currentValues) {
   }
 }
 
-function finishValue(text, seedValue, named) {
+function finishValue(text, seedValue, named, directWallEdit = false) {
   if (seedValue !== undefined) return finishFromName(seedValue);
   const subject = finishSubject.exec(text);
   const phrase = (subject ? text.slice(subject.index + subject[0].length) : text).trim();
@@ -193,7 +201,7 @@ function finishValue(text, seedValue, named) {
     if (declaration) return finishFromName(phrase.slice(0, declaration.index));
     if (phrase.endsWith('다') && phrase.length > 1) {
       const ending = phrase.charCodeAt(phrase.length - 2) - 0xac00;
-      if (ending >= 0 && ending < 11172 && ending % 28 === 0) return finishFromName(phrase.slice(0, -1));
+      if (directWallEdit || (ending >= 0 && ending < 11172 && ending % 28 === 0)) return finishFromName(phrase.slice(0, -1));
     }
   }
   if (named) return finishFromName(phrase);
@@ -252,6 +260,11 @@ export function cylinderPlacement({ length, width, coreDiameter, coreX, coreZ })
 export function interpret(input, previous, building = farnsworthHouse) {
   const base = building.original;
   previous ??= base;
+  const tooLong = (message, text) => ({ state: { ...previous }, issues: [{ message, text: text.slice(0, 72) }] });
+  if (input.length > maxTextLength) return tooLong('본문을 30,000자 이내로 줄여 주세요. 이전 모델을 유지합니다.', input);
+  const parts = clauses(input);
+  const oversized = parts.find((part) => part.length > maxClauseLength);
+  if (oversized) return tooLong('긴 문장을 나눠 주세요. 한 문장은 1,200자까지 해석합니다.', oversized);
   const { sourceClauses, templates } = sourceByBuilding.get(building);
   const terrace = Object.hasOwn(base, 'deckWidth');
   const pavilion = building === barcelonaPavilion;
@@ -264,7 +277,7 @@ export function interpret(input, previous, building = farnsworthHouse) {
   let context = null;
   const problem = (keys, message, text) => {
     keys.forEach((key) => blocked.add(key));
-    if (!issues.some((issue) => issue.message === message && issue.text === text)) issues.push({ message, text });
+    if (issues.length < 10 && !issues.some((issue) => issue.message === message && issue.text === text)) issues.push({ message, text });
   };
   const record = (key, value, text, replaces) => {
     if (typeof value === 'number') value = round(value);
@@ -274,11 +287,14 @@ export function interpret(input, previous, building = farnsworthHouse) {
     changes.set(key, { value, text });
   };
 
-  for (const text of clauses(input)) {
+  for (const text of parts) {
     if (text === paragraphBreak || sourceClauses.has(text)) {
       context = null;
       continue;
     }
+    const replacement = /대신에?|하지\s*말고|이?\s*아닌|말고/u.exec(text);
+    const valueText = replacement ? text.slice(replacement.index + replacement[0].length) : text;
+    if (/(?:하|바꾸|되|옮기|넓히|좁히|만들|높이|줄이|늘리|낮추|덮|깔)지\s*(?:않|마|말)/u.test(valueText)) continue;
     if (pavilion) {
       const pool = /(?:작은\s*|큰\s*|대형\s*)?(?:수반|연못)/u.exec(text);
       const wall = /벽(?:의\s*(?:재료|마감))?\s*(?:은|는|을|를)\s*/u.exec(text);
@@ -288,11 +304,11 @@ export function interpret(input, previous, building = farnsworthHouse) {
         if (/작은/u.test(pool[0])) {
           problem([], '수반 편집은 바깥의 큰 수반에 적용할 수 있습니다.', text);
         } else if (widthWord) {
-          const value = measurement(detail, base.poolWidth, false);
+          const value = measurement(replacement ? valueText : detail, base.poolWidth, false);
           if (value >= 3 && value <= 22) record('poolWidth', value, text);
-          else problem(['poolWidth'], '큰 수반의 폭을 미터 단위로 적어 주세요.', text);
+          else problem(['poolWidth'], '큰 수반의 폭은 3~22m 사이에서 바꿀 수 있습니다.', text);
         } else if (/물빛|물색|수면|색/u.test(detail)) {
-          const color = detail.match(/#[0-9a-f]{6}\b/i)?.[0] ?? byPattern(colors, detail);
+          const color = readColor(replacement ? valueText : detail);
           if (color) record('poolColor', color, text);
           else problem(['poolColor'], '큰 수반의 물빛에 적용할 색을 적어 주세요.', text);
         }
@@ -303,7 +319,9 @@ export function interpret(input, previous, building = farnsworthHouse) {
         const field = /녹색|초록|바깥|외부|대리석/u.test(subject) ? 'screenMaterial'
           : /중앙|오닉스|실내/u.test(subject) ? 'wallMaterial' : null;
         if (field) {
-          const material = finishValue(`마감은 ${text.slice(wall.index + wall[0].length)}`, undefined, false);
+          const finish = replacement ? valueText : text.slice(wall.index + wall[0].length);
+          // Replacing just the underlined onyx can leave 다 after a final consonant.
+          const material = finishValue('마감은 ' + finish, undefined, false, text.startsWith('중앙의 벽은 '));
           if (material) record(field, material, text);
           else problem([field], missingFinish, text);
           continue;
@@ -323,9 +341,6 @@ export function interpret(input, previous, building = farnsworthHouse) {
     const isMove = /옮|이동|밀어|밀고|당기|당겨|이격/u.test(text);
     const hasRevision = /바[꾸꿔꾼뀌]|늘려|늘리|줄여|줄이|높여|높이|낮춰|낮추|넓혀|넓히|좁혀|좁히|만들|변경|교체|마감|시공|칠하|칠한|깔|덮|추가|철거|없애|제거/u.test(text);
     const where = isDeck ? 'deck' : isMain ? 'main' : context;
-    const replacement = /대신에?|하지\s*말고|이?\s*아닌|말고/u.exec(text);
-    const valueText = replacement ? text.slice(replacement.index + replacement[0].length) : text;
-    if (/(?:하|바꾸|되|옮기|넓히|좁히|만들|높이|줄이|늘리|낮추|덮|깔)지\s*(?:않|마|말)/u.test(valueText)) continue;
     if (!terrace && (isDeck || isStair || (pavilion && isCore))) {
       const message = pavilion ? '파빌리온에서는 기단, 석재 벽, 유리, 큰 수반을 편집할 수 있습니다.'
         : '글라스 하우스에서 바꿀 수 있는 부위는 본체, 유리, 프레임, 바닥, 실내 원통입니다. 테라스와 계단은 판스워스 하우스에서 편집할 수 있습니다.';
@@ -341,7 +356,7 @@ export function interpret(input, previous, building = farnsworthHouse) {
       const direction = byPattern(directions, text);
       const quantity = getQuantity(valueText);
       const keys = isStair ? ['stairX'] : ['coreX', 'coreZ'];
-      if (!direction || !quantity || quantity.name === '%' || quantity.name === '배') {
+      if (!direction || !quantity || ['%', '퍼센트', '배'].includes(quantity.name)) {
         problem(keys, '옮길 방향과 거리를 함께 써 주세요. 예를 들어 동쪽으로 1m입니다.', text);
       } else if (isStair && (direction === 'North' || direction === 'South')) {
         problem(keys, '계단의 양끝을 발판에 연결하려면 동쪽이나 서쪽으로 옮겨 주세요.', text);
@@ -355,8 +370,9 @@ export function interpret(input, previous, building = farnsworthHouse) {
 
     if (isCore && hasCylinder && !isMove) {
       const size = /지름|직경/u.exec(text);
-      if (template?.field === 'coreMaterial') {
-        const material = targetFinish();
+      const cylinderName = /^(.{1,72}?)\s+원통의 지름은\s*[\d.,]+\s*m다$/iu.exec(text)?.[1];
+      if (template?.field === 'coreMaterial' || (cylinderName && cylinderName !== '벽돌' && !/^(?:실내|중앙|집 안의|이|그)$/u.test(cylinderName))) {
+        const material = template ? targetFinish() : finishFromName(cylinderName);
         if (material) record('coreMaterial', material, text);
         else problem(['coreMaterial'], missingFinish, text);
         handled = true;
@@ -378,7 +394,7 @@ export function interpret(input, previous, building = farnsworthHouse) {
       const sides = Object.keys(directions).filter((side) => directions[side].test(text));
       const relevant = sides.length ? sides : Object.keys(directions);
       const mode = glassMode(valueText);
-      const tint = byPattern(colors, valueText);
+      const tint = readColor(valueText);
       relevant.forEach((side) => {
         if (mode) record(`glass${side}`, mode, text);
         if (tint) record(`tint${side}`, tint, text);
@@ -387,7 +403,7 @@ export function interpret(input, previous, building = farnsworthHouse) {
     }
 
     if (isColumn) {
-      const color = byPattern(colors, valueText) ?? valueText.match(/#[0-9a-f]{6}\b/i)?.[0];
+      const color = readColor(valueText);
       if (color) {
         record('columnColor', color, text);
         handled = true;
@@ -395,7 +411,8 @@ export function interpret(input, previous, building = farnsworthHouse) {
     }
 
     const seededFloorEdit = template && template.field !== 'coreMaterial';
-    if ((isFloor || isDeck || /실내/u.test(subject) || materialChange) && !isCore && !isGlass && !isColumn) {
+    const dimensionEdit = dimensions.some(({ pattern }) => pattern.test(text)) && !seededFloorEdit && !materialChange;
+    if (!dimensionEdit && (isFloor || isDeck || /실내/u.test(subject) || materialChange) && !isCore && !isGlass && !isColumn) {
       const keys = seededFloorEdit ? [template.field] : where ? [where === 'deck' ? 'deckMaterial' : 'floorMaterial']
         : materialChange ? availableFloors.filter((key) => (changes.get(key)?.value ?? base[key]) === materialChange.material) : terrace ? [] : availableFloors;
       const material = targetFinish();
@@ -403,7 +420,7 @@ export function interpret(input, previous, building = farnsworthHouse) {
         if (keys.length) keys.forEach((key) => record(key, material, text, materialChange?.material));
         else problem(availableFloors, terrace ? '실내 바닥과 테라스 바닥 중 어느 쪽을 바꿀까요?' : '실내 바닥을 바꾸려면 바닥과 적용할 재료를 적어 주세요.', text);
         handled = true;
-      } else if ((seededFloorEdit || materialChange || (isFloor && hasRevision)) && !dimensions.some(({ pattern }) => pattern.test(text))) {
+      } else if ((seededFloorEdit || materialChange || (isFloor && hasRevision))) {
         problem(keys.length ? keys : availableFloors, missingFinish, text);
         handled = true;
       }
@@ -430,9 +447,9 @@ export function interpret(input, previous, building = farnsworthHouse) {
           const pavilionRanges = { length: [40, 72], width: [14, 30], height: [2.3, 6] };
           const range = pavilion ? pavilionRanges[target] : !terrace && target === 'width' ? [6, ranges.width[1]] : ranges[target];
           if (!where && item.deck && terrace) {
-            problem([item.key, item.deck], `본체와 테라스 중 어느 쪽의 ${item.label}을 바꿀까요?`, text);
+            problem([item.key, item.deck], `본체와 테라스 중 어느 쪽의 ${item.label}${item.key === 'width' ? '을' : '를'} 바꿀까요?`, text);
           } else if (value < range[0] || value > range[1]) {
-            problem([target], `${item.label}은 ${range[0]}~${range[1]}m 사이에서 바꿀 수 있습니다.`, text);
+            problem([target], `${item.label}${item.key === 'width' ? '은' : '는'} ${range[0]}~${range[1]}m 사이에서 바꿀 수 있습니다.`, text);
           } else {
             record(target, value, text);
           }
@@ -471,7 +488,10 @@ export function interpret(input, previous, building = farnsworthHouse) {
       next[key] = corePlacement({ ...next, [key]: previous[key] })[axis] ? previous[key] : base[key];
     }
   } else if (hasCylinder) {
-    for (const [axis, shift, dimension] of [['fitsX', 'coreX', 'length'], ['fitsZ', 'coreZ', 'width']]) {
+    // Restoring the shared diameter on the second axis may invalidate the first.
+    const alongLength = ['fitsX', 'coreX', 'length'];
+    const alongWidth = ['fitsZ', 'coreZ', 'width'];
+    for (const [axis, shift, dimension] of [alongLength, alongWidth, alongLength]) {
       if (cylinderPlacement(next)[axis]) continue;
       const candidates = [shift, 'coreDiameter', dimension];
       const single = candidates.find((key) => next[key] !== previous[key] && cylinderPlacement({ ...next, [key]: previous[key] })[axis]);

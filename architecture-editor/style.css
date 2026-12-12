@@ -60,7 +60,11 @@ h1 { margin: .85rem 0 .72rem; font: 400 clamp(3.0rem, 5.15vw, 5.05rem)/.88 'Inst
 .edit-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: .52rem; border-top: 1px solid var(--rule); min-height: 2.6rem; }
 .edit-bar > span { display: inline-flex; align-items: center; gap: .38rem; font-weight: 700; font-size: .90rem; }
 .edit-bar > span svg { color: var(--accent); width: 1rem; height: 1rem; }
-.undo { color: #474a41; margin-right: -.54rem; }
+.edit-actions { display: flex; align-items: center; margin-right: -.36rem; }
+.edit-actions button { font-size: .8rem; color: #424a39; white-space: nowrap; padding: .42rem .36rem; gap: .22rem; }
+.edit-actions svg { width: 1rem; height: 1rem; }
+#redo svg { transform: scaleX(-1); }
+#reset-story { margin-right: .3rem; }
 .editor-instruction { margin: .34rem 0 1rem; color: var(--muted); font-size: .85rem; line-height: 1.55; }
 .prose {
   padding: .12rem 0 .20rem;
@@ -77,8 +81,8 @@ h1 { margin: .85rem 0 .72rem; font: 400 clamp(3.0rem, 5.15vw, 5.05rem)/.88 'Inst
 .prose:focus-visible { outline-color: #a1aa91; outline-width: 1px; outline-offset: 7px; }
 .prose .term { color: #36472e; text-decoration: underline; text-decoration-color: #a9b393; text-underline-offset: .20em; text-decoration-thickness: 1px; }
 .prose:empty::before { content: '건물에 관한 문장을 적어 보세요.'; color: var(--muted); pointer-events: none; }
-.issues { margin-top: 1rem; display: grid; gap: .4rem; }
-.issue { text-align: left; border: 1px solid #dacfad; background: #fbf7eb; color: #60502f; border-radius: .4rem; padding: .55rem .64rem; font-size: .89rem; line-height: 1.55; }
+.issues { margin-top: 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+.issue { overflow-wrap: anywhere; text-align: left; border: 1px solid #dacfad; background: #fbf7eb; color: #60502f; border-radius: .4rem; padding: .55rem .64rem; font-size: .89rem; line-height: 1.55; }
 .issue .quote { color: #6b6451; display: block; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .examples { margin-top: 1.36rem; border-top: 1px solid var(--rule); padding-top: 1rem; }
 .examples h2 { margin: 0 0 .57rem; font-size: .86rem; font-weight: 650; color: #505248; }
@@ -97,7 +101,10 @@ h1 { margin: .85rem 0 .72rem; font: 400 clamp(3.0rem, 5.15vw, 5.05rem)/.88 'Inst
 .stage-overlay { top: 0; }
 .stage-tools { bottom: 0; align-items: end; }
 .view-label, .gesture { display: inline-flex; align-items: center; gap: .48rem; color: #272c22; font-size: .87rem; font-weight: 650; border: 1px solid #fff9; background: #fcfdf3eb; border-radius: .37rem; padding: .52rem .72rem; box-shadow: 0 1px 9px #29361f0d; }
-.view-label { min-width: 0; }
+.view-feedback { position: relative; min-width: 0; }
+.view-label { min-width: 0; word-break: keep-all; }
+#check-issues { pointer-events: auto; position: absolute; top: calc(100% + .32rem); left: 0; white-space: nowrap; color: #654815; background: #fff7df; border: 1px solid #dac395; font-size: .82rem; font-weight: 600; padding: .4rem .58rem; border-radius: .37rem; }
+#check-issues:hover { background: #ffedbc; }
 .view-indicator { flex: none; width: .46rem; height: .46rem; border-radius: 50%; background: #657e51; }
 .view-label.waiting .view-indicator { background: #9e793b; }
 .view-actions { display: flex; flex-shrink: 0; align-items: center; gap: .40rem; }
@@ -156,7 +163,8 @@ h1 { margin: .85rem 0 .72rem; font: 400 clamp(3.0rem, 5.15vw, 5.05rem)/.88 'Inst
   .model-footer { min-height: 2.25rem; padding: .43rem .7rem; justify-content: center; }
   .foot-note { display: none; }
   .model-footer:has(.has-finish) { flex-direction: column; gap: .27rem; }
-  .foot-note.has-finish { display: block; }
+  .foot-note.has-finish { display: block; max-height: 2.6em; line-height: 1.3; overflow: auto; }
+  .model-dimensions { font-size: .85rem; }
   .model-dimensions { gap: clamp(.9rem, 4vw, 1.8rem); }
   .model-dimensions > div { flex-direction: row; gap: .24rem; }
   .stage-overlay, .stage-tools { padding: .58rem .66rem; }
@@ -165,5 +173,22 @@ h1 { margin: .85rem 0 .72rem; font: 400 clamp(3.0rem, 5.15vw, 5.05rem)/.88 'Inst
   .view-actions { gap: .25rem; }
   .roof-visibility { padding-inline: .43rem; }
   .camera-menu button { width: 1.86rem; height: 1.86rem; }
+}
+@media (max-width: 900px) and (min-width: 761px), (max-width: 430px) {
+  .stage-overlay, .stage-tools { padding: .42rem; gap: .25rem; }
+  .view-switch button, .view-label, .roof-visibility, #check-issues { font-size: .75rem; padding: .44rem .38rem; }
+  .view-label { gap: .28rem; }
+  .view-actions { gap: .2rem; }
+  .stage-modes button { min-width: 2rem; }
+  .edit-bar { gap: .25rem; }
+  .edit-actions button { padding-inline: .27rem; }
+  .model-dimensions { gap: .68rem; }
+  .model-dimensions dd { font-size: .8rem; }
+}
+@media (max-width: 370px) {
+  .reading-inner { padding-inline: .92rem; }
+  .edit-actions svg { display: none; }
+  .model-dimensions > div { flex-direction: column; }
+  .model-dimensions { gap: 1.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }

@@ -961,12 +961,31 @@ export function createViewer(element) {
   element.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  let dirty = true;
+  let framePending = false;
+  let contextLost = false;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let building = farnsworthHouse;
   let stageMode = 'day';
   let daySky;
   let nightSky;
-  const refresh = () => { dirty = true; };
+  function refresh() {
+    if (framePending || contextLost) return;
+    framePending = true;
+    requestAnimationFrame(renderFrame);
+  }
+  renderer.domElement.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    contextLost = true;
+    const message = element.querySelector('#render-message');
+    message.textContent = '3D 화면을 복구하는 중입니다. 본문은 계속 편집할 수 있습니다.';
+    message.hidden = false;
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    element.querySelector('#render-message').hidden = true;
+    renderer.shadowMap.needsUpdate = true;
+    refresh();
+  });
   const countryHorizon = new THREE.Color('#c7d0c6');
   const cityHorizon = new THREE.Color('#d2d1cb');
   const nightHorizon = new THREE.Color('#222e43');
@@ -1130,28 +1149,24 @@ export function createViewer(element) {
     renderer.shadowMap.needsUpdate = true;
     refresh();
   }
-  controls.addEventListener('change', () => {
-    dirty = true;
-    const bearing = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
-    element.style.setProperty('--bearing', `${bearing}rad`);
-  });
-  renderer.setAnimationLoop(() => {
+  // OrbitControls emits changes during damping. Stop requesting frames once it settles.
+  controls.addEventListener('change', refresh);
+  function renderFrame() {
+    framePending = false;
+    if (contextLost) return;
     controls.update();
     if (glowing.length) {
       const elapsed = performance.now() - glowStarted;
       const strength = Math.max(0, 1 - elapsed / 1250) * .58;
       glowing.forEach((mat) => { mat.emissive.set('#a6a455'); mat.emissiveIntensity = strength; });
-      if (elapsed > 1250) glowing = [];
-      dirty = true;
+      if (strength > 0) refresh();
+      else glowing = [];
     }
-    if (dirty) {
-      if (stageMode !== 'drawing' && building === barcelonaPavilion && house) {
-        poolReflection.render(renderer, scene, camera, house.userData.poolSurfaces, stageMode === 'night' ? nightHorizon : daySky);
-      }
-      renderer.render(scene, camera);
-      dirty = false;
+    if (stageMode !== 'drawing' && building === barcelonaPavilion && house) {
+      poolReflection.render(renderer, scene, camera, house.userData.poolSurfaces, stageMode === 'night' ? nightHorizon : daySky);
     }
-  });
+    renderer.render(scene, camera);
+  }
 
   return {
     update(state, keys = [], nextBuilding = farnsworthHouse) {
@@ -1161,11 +1176,13 @@ export function createViewer(element) {
         releaseLayers();
         scene.remove(house);
         house.traverse((mesh) => { if (mesh.userData.ownedGeometry) mesh.geometry.dispose(); });
+        const textures = new Set();
         house.userData.transient.forEach((mat) => {
-          mat.map?.dispose();
-          mat.normalMap?.dispose();
+          if (mat.map) textures.add(mat.map);
+          if (mat.normalMap) textures.add(mat.normalMap);
           mat.dispose();
         });
+        textures.forEach((texture) => texture.dispose());
       }
       const changedBuilding = nextBuilding !== building;
       if (changedBuilding) {
@@ -1181,7 +1198,7 @@ export function createViewer(element) {
       scene.add(house);
       const active = new Map();
       house.traverse((mesh) => {
-        if (!mesh.userData.fields?.some((field) => keys.includes(field))) return;
+        if (reducedMotion.matches || !mesh.userData.fields?.some((field) => keys.includes(field))) return;
         const base = mesh.material;
         if (!active.has(base)) {
           const variant = base.clone();
@@ -1212,12 +1229,12 @@ export function createViewer(element) {
       roofVisible = visible;
       syncLayers();
     },
-    home() { home(); dirty = true; },
+    home() { home(); refresh(); },
     plan() { if (stageMode === 'drawing') { home(true); refresh(); } },
     zoom(factor) {
       camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
       camera.updateProjectionMatrix();
-      dirty = true;
+      refresh();
     },
   };
 }
