@@ -203,7 +203,7 @@ function predicts(events,at,dt,length){
 }
 function near(note,pitch){return pitch+12*Math.round((note-pitch)/12)}
 function slotOffset(plan, step) {
-  const swing = plan.shuffle ? shuffleOffset(step) : 0
+  const swing = plan.swing * shuffleOffset(step)
   return (step + swing) * plan.beat / beatsToSteps +
     plan.drift * Math.sin(Math.PI * step / beatsToSteps)
 }
@@ -379,7 +379,8 @@ function planBassRiff(player, plan) {
     const run = [middle + 1, middle + 2, middle + 3]
     const endings = [[middle + 2], [middle + 1, length - 2], [...run, length - 2], [...run, length - 3, length - 2, length - 1]]
     const pattern = plan.round === developing ? Math.max(2, variation) : variation
-    slots = [0, offbeat, ...endings[pattern]]
+    // Always voice an offbeat when starting a change so the kit can hear it.
+    slots = [0, plan.swing > .04 ? 2 : offbeat, ...endings[pattern]]
   }
   // The riff can move between the kit accents. Give group starts their own space.
   const shared = plan.kicks
@@ -398,9 +399,65 @@ function planBassRiff(player, plan) {
   return riff
 }
 
-// All four parts subdivide the same eighth-note swing, including sixteenth runs.
+// Swing runs from 0 (even eighths) to 1 (triplet subdivision).
+// The quarter-note boundaries stay fixed as the offbeat moves.
 function shuffleOffset(slot) {
   return [0, 1/3, 2/3, 1/3][slot % beatsToSteps]
+}
+
+// Measure an instrument's offbeats against the pulse of the bar just heard.
+// Remove its small downbeat lag and reject sixteenths outside the eighth window.
+function heardSwing(events, start, period) {
+  const downbeat = events.find(e => e.at >= start && e.at - start < period * .10 && e.accent > .7)
+  if (!downbeat) return null
+  const offsets = []
+  for (const event of events) {
+    const phase = ((event.at - downbeat.at) / period) % 1
+    if (phase >= .43 && phase <= .71) offsets.push(clamp((phase - .5) * 6, 0, 1))
+  }
+  if (!offsets.length) return null
+  offsets.sort((a,b) => a-b)
+  const middle = Math.floor(offsets.length / 2)
+  return (offsets[middle] + offsets[Math.floor((offsets.length - 1) / 2)]) / 2
+}
+
+function adaptSwing(players, heard, start, period) {
+  const bar = heard.filter(e => e.at >= start)
+  const bass = heardSwing(bar.filter(e => e.id === 0), start, period)
+  const kit = heardSwing(bar.filter(e => e.id === 2), start, period)
+  const lead = players[0]
+
+  // A spacious backbeat invites the bassist to lay back. Fast runs make a
+  // return to even eighths more likely. Keep a choice for several beats.
+  const melody = bar.filter(e => e.id === 1 || e.id === 3)
+  const flurry = melody.filter((e, i) => i && e.id === melody[i-1].id &&
+    melody[i-1].at - e.at < period * .32).length >= 2
+  const backbeat = bar.some(e => e.drum === 'S')
+  if (lead.feelBars > 0) {
+    lead.feelBars--
+  } else if (lead.feelTarget > 0) {
+    if (Math.random() < (flurry ? .78 : .34)) {
+      lead.feelTarget = 0
+      lead.feelBars = 2
+    }
+  } else if (backbeat && Math.random() < (flurry ? .12 : .36)) {
+    lead.feelTarget = .8 + .2 * Math.random()
+    lead.feelBars = pick([3, 4])
+  }
+  const kitPull = kit == null ? 0 : .12 * (kit - lead.swing)
+  lead.swing = clamp(lead.swing + clamp(.6 * (lead.feelTarget - lead.swing) + kitPull, -.24, .24), 0, 1)
+
+  if (!lead.feelTarget && lead.swing < .04) lead.swing = 0
+
+  // Each follower uses only audible attacks from other instruments.
+  const blend = bass == null ? kit : kit == null ? bass : .65 * bass + .35 * kit
+  for (const player of players.slice(1)) {
+    const observed = player.id === 2 ? bass : blend
+    const response = player.id === 2 ? .86 : .78
+    if (observed != null) player.swing += response * (observed - player.swing)
+    else player.swing *= .85
+    if (player.swing < .04) player.swing = 0
+  }
 }
 
 // Group odd meters as 3+2 and 2+2+3. Let a bass pickup return as a kick.
@@ -466,8 +523,12 @@ class Ensemble {
     this.kicks = grooveKicks(this.meter, [], beatSeconds, this.anchor, this.anchor)
     this.harmony = chord(this.home, 0)
     this.barNumber = 0
+    this.players[0].feelTarget = 0
+    this.players[0].feelBars = 0
     this.barSpeed = speed
     for (const player of this.players) {
+      player.swing = 0
+      player.shuffle = false
       player.at = this.songStart
       player.bar = 0
       player.step = 0
@@ -542,6 +603,7 @@ class Ensemble {
       this.section++
       this.sectionBars = 0
     }
+    adaptSwing(this.players, heard, this.anchor, (at - this.anchor) / this.meter)
     this.barNumber++
     this.kicks = grooveKicks(this.meter, heard, beat, at, this.anchor)
     this.anchor = at
@@ -586,9 +648,12 @@ class Ensemble {
     player.bpm += (this.pulseBpm - player.bpm) * pull
     const length = player.meter * beatsToSteps
     const drift = clamp((this.pulseBpm / player.bpm - 1) * beat, -.022, .022)
-    const shuffle = this.section === settling || this.section === returning
+    const swing = player.swing
+    // Keep the pattern stable near the transition while timing moves continuously.
+    player.shuffle = swing >= (player.shuffle ? .42 : .56)
+    const shuffle = player.shuffle
     const plan = {meter: player.meter, bpm: 60 / (beat * this.barSpeed), steps: Array(length),
-      chord: this.harmony, round: this.section, shuffle, kicks: this.kicks,
+      chord: this.harmony, round: this.section, swing, shuffle, kicks: this.kicks,
       downbeat: this.anchor, barEnd: this.formAt, beat, drift}
     if (player.id === 1) {
       const comp = this.section === opening ? openingComp(player, length) : this.comp.slots
@@ -681,7 +746,7 @@ class Ensemble {
     }
     const nextGuitarSlot = plan.seedSlots?.find(slot => slot > step) ?? plan.motif?.[motifSlot + 1]?.slot
     const quickGuitar = id === 3 && notes.length && nextGuitarSlot === step + 1
-    if (bassHit?.sixteenth || quickGuitar) hold = duration
+    if (bassHit?.sixteenth || quickGuitar) hold = slotOffset(plan, step + 1) - slotOffset(plan, step)
     this.rememberAttack(id, at, notes, accent, duration, muted, hold)
     player.at = player.step === plan.steps.length ? Infinity :
       at + slotOffset(plan, step + 1) - slotOffset(plan, step)
