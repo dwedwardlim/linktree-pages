@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rattles 합주실</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #fff; color: #22201d; font: 16px/1.5 system-ui, sans-serif }
+  main { width: min(100%, 760px); padding: clamp(16px, 4vw, 32px); margin: 0 auto }
+  a { color: inherit; text-underline-offset: .2em }
+  h1 { font-size: clamp(1.8rem, 5vw, 2.75rem); margin: .45em 0 0; letter-spacing: -.055em }
+  p { margin: .4em 0 }
+  header > p, .hint { color: #585550 }
+  canvas { width: 100%; height: auto; display: block; margin: 4px auto; max-height: 38svh; object-fit: contain }
+  .controls { border-top: 1px solid #dedede; padding-top: 16px }
+  label { display: block; font-size: .875rem; font-weight: 650; margin-bottom: 5px }
+  .input-row { display: flex; flex-wrap: wrap; gap: 8px }
+  button, select { min-height: 44px; border-radius: 7px; padding: 7px 12px; font: inherit }
+  select { color: inherit; background: #fff; border: 1px solid #68645f; flex: 1; min-width: 0 }
+  button { color: #fff; border: 1px solid #22201d; background: #22201d; cursor: pointer }
+  button:hover { background: #42403d }
+  #devices { color: #22201d; background: #fff; font-size: .875rem }
+  #devices:disabled { opacity: .5; cursor: default }
+  :focus-visible { outline: 2px solid #22201d; outline-offset: 3px }
+  .readout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; margin-top: 12px }
+  #status { min-height: 3em; margin-top: 0 }
+  .harmony { text-align: right; white-space: nowrap; font-size: .85rem }
+  #chord { display: block; font-size: 1.3rem; font-weight: 700; line-height: 1.2 }
+  .signal { display: flex; align-items: center; gap: 8px; font-size: .875rem }
+  meter { width: min(42vw, 180px); height: 14px }
+  .hint { font-size: .875rem }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a href="./">← 링크트리</a>
+    <h1>Rattles 합주실</h1>
+    <p>기타로 멜로디를 연주하면 피아노와 베이스가 반주합니다.</p>
+  </header>
+  <canvas id="stage" width="1250" height="815" role="img" aria-label="Rattles의 베이스, 피아노, 드럼 연주자"></canvas>
+  <section class="controls" aria-label="합주 설정">
+    <label for="input">기타 입력</label>
+    <div class="input-row">
+      <select id="input" aria-describedby="monitoring"><option value="">시스템 기본 입력</option></select>
+      <button id="devices" type="button">장치 찾기</button>
+      <button id="transport" type="button">합주 시작</button>
+    </div>
+    <p id="monitoring" class="hint">오디오 인터페이스를 연결하고 기타 소리는 인터페이스에서 모니터링하세요.</p>
+    <div class="readout">
+      <p id="status" role="status">입력을 선택한 뒤 합주를 시작하세요.</p>
+      <div class="harmony">현재 화음 <span id="chord">–</span></div>
+    </div>
+    <div class="signal"><label for="signal">입력 레벨</label><meter id="signal" min="0" max="1" value="0"></meter></div>
+  </section>
+</main>
+<!-- Original Rattles sample credits: N. Brosowsky, tonejs-instruments (CC BY 3.0).
+     Acoustic kit via Tonejs/audio from cwilso/web-audio-samples.
+     Drumstick Hit.wav, BlueCircleSounds (CC0), Freesound 523944. -->
+<script type="module" src="rattles-room/room.mjs"></script>
+</body>
+</html>
