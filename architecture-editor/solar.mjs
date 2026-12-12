@@ -1,5 +1,6 @@
 // Approximate survey locations. Model axes follow the named glazing in scene.mjs.
 const sites = {
+  'church-of-light': [34.818,135.536,'Asia/Tokyo'],
   farnsworth: [41.635, -88.5357, 'America/Chicago'],
   'glass-house': [41.1424, -73.5294, 'America/New_York'],
   'barcelona-pavilion': [41.3706, 2.15, 'Europe/Madrid'],
@@ -49,6 +50,8 @@ export function sunAt(id, date, minutes) {
   const south = s(lat)*c(dec)*c(ha)-c(lat)*s(dec);
   const up = s(lat)*s(dec)+c(lat)*c(dec)*c(ha);
   const altitude = Math.asin(up)/rad;
-  const position = id==='glass-house' ? [south,up,-east] : [east,up,south];
+  // Chapel +X points toward the altar, approximately southeast.
+  const position = id==='church-of-light' ? [(east+south)*Math.SQRT1_2,up,(south-east)*Math.SQRT1_2]
+    : id==='glass-house' ? [south,up,-east] : [east,up,south];
   return {altitude,position,night:up<=0};
 }

@@ -1,4 +1,4 @@
-import { barcelonaPavilion, farnsworthHouse, glassHouse } from './state.mjs';
+import { barcelonaPavilion, churchOfLight, farnsworthHouse, glassHouse } from './state.mjs';
 
 export const catalog = new Map([
   [farnsworthHouse.id, {
@@ -49,5 +49,20 @@ export const catalog = new Map([
       ['기단·지붕 치수와 석재 기록', 'https://www.coam.org/media/Default%20Files/fundacion/biblioteca/tesis-recientes/tesis-recientes/1/tesis-recientes-arquitectura-alejandro-cervilla.pdf#page=288'],
     ],
     terms: /57m|18\.70m|3\.10m|9\.90m|트래버틴|황금빛 오닉스|녹색 대리석/gu,
+  }],
+  [churchOfLight.id, {
+    building:churchOfLight, title:['Church of','the Light'], name:'빛의 교회', architect:'안도 다다오',
+    location:'일본 오사카부 이바라키시', year:'1989', minutes:540,
+    sourceLabel:'이바라키 가스가오카 교회 · 예배당 추정 모델',
+    measureNames:['예배당 길이','예배당 폭','입구 층고'],
+    description:'1989년 예배당을 5.9m 모듈 세 개로 구성했습니다. 십자가 틈과 벽의 두께, 의자 배열, 단차, 방위는 도면과 사진을 참고한 근삿값입니다. 주변 건물과 주일학교는 생략했습니다. 햇빛은 현지 시각에 따른 시각화입니다.',
+    measurements:[['예배당 내부 모듈','17.70 × 5.90 × 5.90 m'],['사선 벽','15°'],['진입 개구부','1.60 × 5.35 m'],['십자가 틈 · 모델값','약 20 cm'],['장의자 · 모델값','좌우 7열']],
+    links:[
+      ['뉴욕 현대미술관 · 안도 다다오의 1989년 평면도','https://www.moma.org/collection/works/343'],
+      ['시바우라공업대 · 평면도와 축측도, 진입부 치수','https://www.sawadalab.se.shibaura-it.ac.jp/kyouzai/%E5%A6%A8%E5%AE%B3%E3%83%95%E3%82%A9%E3%83%AB%E3%83%80/%E5%9F%BA%E7%A4%8E%E7%9F%A5%E8%AD%98/%E5%A3%81%E6%A7%8B%E9%80%A0/hikari.pdf'],
+      ['뉴욕 현대미술관 · 안도 다다오 전시 도록과 마감 기록','https://www.moma.org/documents/moma_catalogue_348_300085246.pdf#page=41'],
+      ['Metalocus · 예배당 사진과 단면도','https://www.metalocus.es/en/news/shaping-light-church-light-tadao-ando'],
+    ],
+    terms:/17\.70m|5\.90m|노출 콘크리트|15도|검게 물들인 목재|짙은 목재|7열|20cm/gu,
   }],
 ]);

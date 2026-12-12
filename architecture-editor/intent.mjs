@@ -4,6 +4,8 @@ import { materialPatterns } from './finishes.mjs';
 // Learn the condition being described, never the opposite of a perceived problem.
 // Keep the scene's subject separate from sensory cues such as "차갑다".
 const classify = train({
+  fineLight:'실처럼 가늘다|가느다란 빛줄기|실낱같은 빛|좁은 틈|한 줄의 실처럼 얇다|가는 선처럼 가늘다|바늘처럼 가늘다|희미한 실선|빛의 틈이 좁다',
+  broadLight:'십자가가 넓다|십자가가 굵다|굵은 띠처럼 번진다|두툼한 빛줄기|빛의 띠가 넓다|틈이 넓게 벌어진다|넓은 빛줄기|굵고 선명하다|두꺼운 빛|넓은 틈|빛이 굵다',
   higher: '높다|높고|높아|높게|높이 솟아 있다|천장이 솟구친다|솟아오른다|천장이 높다|높은 천장|층고가 높다|위로 탁 트여 있다|천장이 아득하다|머리 위로 한없이 열린다|까마득한 높이|높이 솟은 천장|하늘을 향해 솟아 있다|올려다봐도 끝이 없다|머리 위로 여백이 깊다|위로 시원하게 열려 있다|손이 닿지 않을 만큼 높다|천장이 멀리 떠 있다|머리 위로 공간이 치솟는다|천장이 한없이 멀다|천장이 하늘처럼 멀다|공기가 위로 길게 뻗는다',
   lower: '낮다|낮고|낮아|낮게|낮게 깔려 있다|낮게 드리워져 있다|내려앉고|낮게 내려앉고|나지막하다|손끝에 닿을 듯 낮다|천장이 낮다|낮은 천장|천장이 답답하다|천장이 답답해|천장이 낮게 내려앉았다|층고가 낮다|머리 위로 나지막이 내려앉는다|머리 위를 짓누른다|손끝에 닿을 듯 가깝다|손을 뻗으면 닿을 것 같다|천장이 내려앉아 있다|고개를 숙일 만큼 낮다|천장이 어깨를 누른다|천장이 머리 위에 가깝게 드리워졌다|낮게 깔린 천장|머리 위에 닿을 듯하다|손에 닿을 만큼 낮다',
   wider: '넓다|넓고|넓게|널찍하다|탁 트여 있다|넓은 공간|좌우로 시원하게 펼쳐진다|옆으로 넉넉하다|양옆이 탁 트여 있다|공간이 넓다|활짝 열린 공간|공간이 탁 트인다|벽과 벽 사이가 멀다|널찍한 거실|폭이 넓다|드넓은 테라스|너른 마당처럼 펼쳐진다|좌우로 끝없이 열린다|너비가 넉넉하다|마당처럼 넓게 펼쳐져 있다|옆으로 한없이 퍼져 있다|여럿이 나란히 걸을 만큼 넓다',
@@ -34,7 +36,7 @@ const dimensions = {
 };
 const direct = /\d|미터|센티|피트|인치|퍼센트|배로|절반|마감|시공|교체|변경|바[꾸꾼꿔]|옮기|이동|대신|말고|유지|불투명|반투명|투명한|투명하다/iu;
 export const requestTone = /(?:을|를)\s*(?:더\s*)?[^.?!]{1,25}게(?:요)?(?:[.!?]|$)|바랍니다|바라요|좋겠|바랄게|바란다|주세[요여]|주실|주시|주십|주길|주면|부탁|해\s*주|원한다|[했었았]으면|싶(?:다|어|습)|(?:줘|맞춰|바꿔|높여|낮춰|줄여|늘려|넓혀|좁혀|꾸며|만들어|제안해|해라|하자|시키자|할까|되도록|해\s*봐)(?:요|라|서)?(?:\s|$|[.!?])/u;
-const dimensionWords = /천장|층고|머리\s*위|높이|폭|너비|길이|공간|거실|방[은이안]|주택|건물|집[은이의]|기단|파빌리온|테라스|데크|수반|양옆|좌우|수평|위로\s*탁|벽과\s*벽/u;
+const dimensionWords = /예배당|천장|층고|머리\s*위|높이|폭|너비|길이|공간|거실|방[은이안]|주택|건물|집[은이의]|기단|파빌리온|테라스|데크|수반|양옆|좌우|수평|위로\s*탁|벽과\s*벽/u;
 const footprints = /바닥|마루|발밑|맨발|발끝|발바닥|발아래|나뭇결|산장|오두막|널판|빗살무늬/u;
 
 export function inferClause(text, building) {
@@ -44,6 +46,13 @@ export function inferClause(text, building) {
     if (!obscured && !/(?:닿|끝이 나)지\s*(?:않|못)/u.test(text)) return;
   }
   const base = building.original;
+  if (base.slit && /십자|빛의?\s*틈|슬릿/u.test(text)) {
+    const light = classify(text,['fineLight','broadLight']);
+    if (light) return '십자가의 틈은 '+(light==='fineLight' ? 10 : 32)+'cm다.';
+    return;
+  }
+  if (base.slit && /사선|진입벽|기둥|유리|창문/u.test(text)) return;
+  const chapelSurface = base.slit && /(?:벽|장의자|벤치)(?:이|가|은|는|에|의)/u.test(text);
   const deck = /테라스|데크/u.test(text);
   const pool = /수반|연못|물빛|수면/u.test(text);
   const core = /원통/u.test(text);
@@ -61,15 +70,15 @@ export function inferClause(text, building) {
     if (classify(text,['teal'])==='teal' && !/청록|파란색|검은색|초록색/u.test(text)) return '큰 수반의 물빛은 청록색이다.';
     return;
   }
-  if (core || wall || footprints.test(text) || (deck && /결|온기|냉기|발/u.test(text))) {
+  if (core || wall || chapelSurface || footprints.test(text) || (deck && /결|온기|냉기|발/u.test(text))) {
     // A named material is more precise than the mood surrounding it.
     if (Object.entries(materialPatterns).some(([key,pattern]) =>
       pattern.test(text) && !(key==='wood' && /마루|나무/u.test(text)) && !(wall && key==='goldOnyx'))) return;
     const surface = classify(text,Object.keys(finishes));
     if (!surface) return;
-    const part = deck ? '테라스 바닥' : core ? '원통' : wall ? (/녹색|초록|석재/u.test(text)?'녹색 석재 벽':'중앙 벽')
+    const part = chapelSurface ? (/장의자|벤치/u.test(text)?'장의자':'벽') : deck ? '테라스 바닥' : core ? '원통' : wall ? (/녹색|초록|석재/u.test(text)?'녹색 석재 벽':'중앙 벽')
       : base.poolWidth ? '기단 바닥' : '실내 바닥';
-    return part+'은 '+finishes[surface]+'.';
+    return part+(part==='장의자'?'는 ':'은 ')+finishes[surface]+'.';
   }
   if (!dimensionWords.test(text) || /(?:그림자|햇살|햇빛|나뭇가지|강물|구름)(?:가|이|은|는)\s|기둥|가구|계단|수납장|소파|지름|처마/u.test(text)) return;
   const vertical = /천장|층고|머리\s*위|위로\s*탁|높이|위로\s*길게/u.test(text);

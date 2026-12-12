@@ -257,3 +257,13 @@ h1 { margin: .85rem 0 .72rem; font: 400 clamp(3.0rem, 5.15vw, 5.05rem)/.88 'Inst
   .reading {overflow:visible;}
   .model-panel {flex-basis:17rem;}
 }
+
+.building-nav {min-width:0; overflow-x:auto; scrollbar-width:thin;}
+.brand,.project-actions {flex-shrink:0;}
+#chapel-view[hidden],#roof-visibility[hidden] {display:none;}
+@media(max-width:500px), (min-width:761px) and (max-width:960px) {
+  .view-actions:has(#chapel-view:not([hidden])) {gap:.22rem;}
+  .view-actions:has(#chapel-view:not([hidden])) :is(button,.roof-visibility) {font-size:.74rem;padding:.42rem .33rem;}
+  .stage-overlay:has(#chapel-view:not([hidden])) {padding:.56rem;gap:.2rem;}
+  .stage-overlay:has(#chapel-view:not([hidden])) .view-label {font-size:.74rem;padding:.45rem;}
+}

@@ -1,7 +1,7 @@
 import { inferClause, requestTone } from './intent.mjs';
 import { inferClause as legacyClause } from './intent-v1.mjs';
 import { finishFromName, isCustomFinish, materialLabel, materialPatterns } from './finishes.mjs';
-import { barcelonaStory, farnsworthStory, glassHouseStory } from './stories.mjs';
+import { barcelonaStory, churchStory, farnsworthStory, glassHouseStory } from './stories.mjs';
 
 export const original = Object.freeze({
   length: 23.57, width: 8.74, height: 2.90, deckLength: 16.84, deckWidth: 6.90,
@@ -57,6 +57,23 @@ export const barcelonaPavilion = {
     ['낮은 천장', '천장은 손끝에 닿을 듯 낮다.', true],
     ['수반의 폭', '큰 수반의 폭은 12m다.'],
     ['해링본 목재', '기단 바닥은 해링본 목재다.'],
+  ],
+};
+
+export const churchOfLight = {
+  id:'church-of-light', story:churchStory,
+  original:Object.freeze({
+    length:17.7, width:5.9, height:5.9, entryAngle:15, slit:.2, rows:7,
+    floorMaterial:'custom:검게 물들인 목재', pewMaterial:'custom:짙은 목재', wallMaterial:'concrete',
+  }),
+  examples:[
+    ['실 같은 빛','십자가의 빛이 실처럼 가늘다.',true],
+    ['넓은 빛줄기','십자가의 빛이 굵은 띠처럼 번진다.',true],
+    ['높은 천장','천장은 까마득히 높다.',true],
+    ['밝은 석벽','벽은 흰 대리석이다.'],
+    ['해링본 바닥','실내 바닥은 해링본 목재다.'],
+    ['월넛 장의자','장의자는 월넛이다.'],
+    ['현관의 각도','사선 벽의 각도는 20도다.'],
   ],
 };
 
@@ -234,7 +251,7 @@ function glassMode(text) {
   if (/투명|맑게|맑은|선명/u.test(text)) return 'clear';
 }
 
-const sourceByBuilding = new Map([farnsworthHouse, glassHouse, barcelonaPavilion].map((building) => {
+const sourceByBuilding = new Map([farnsworthHouse, glassHouse, barcelonaPavilion, churchOfLight].map((building) => {
   const source = clauses(building.story);
   return [building, { sourceClauses: new Set(source), templates: materialTemplates(source) }];
 }));
@@ -277,6 +294,7 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
   const { sourceClauses, templates } = sourceByBuilding.get(building);
   const terrace = Object.hasOwn(base, 'deckWidth');
   const pavilion = building === barcelonaPavilion;
+  const chapel = building === churchOfLight;
   const hasCylinder = building === glassHouse;
   const availableFloors = terrace ? ['deckMaterial', 'floorMaterial'] : ['floorMaterial'];
   const issues = [];
@@ -312,7 +330,16 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
     const seedClause = templates.some(({ prefix, suffix }) => raw.startsWith(prefix) && raw.endsWith(suffix));
     // Korean can put the finish before the target, including names ending in 마루.
     const fronted = /^(.{1,72}?)(?:을|를)\s+((?:테라스|실내|기단|거실|데크)\s*바닥)(?:에|에는)\s*(?:깔|깐|시공|입히|붙이)(?!지\s*(?:마|않))/u.exec(raw);
-    const materialStatement = !legacy && /(?:바닥|마루|원통|석재 벽|중앙의? 벽)(?:은|는)\s*/u.test(raw) && declaredFinish(raw);
+    // An underlined material may be replaced without updating the following copula.
+    const editedNoun = chapel && /^(?:장의자는|벽은|바닥은)\s+(.+?)다$/u.exec(raw)?.[1];
+    const noun = editedNoun && /(?:목재|나무|대리석|월넛|석재|벽돌|콘크리트|타일|철판|황동|현무암|마루|코르크|테라조|합판|화강암|오닉스|슬레이트|트래버틴)$/u.test(editedNoun)
+      ? finishFromName(editedNoun) : undefined;
+    if (noun) {
+      inference=undefined;
+      record(raw.startsWith('벽')?'wallMaterial':raw.startsWith('장의자')?'pewMaterial':'floorMaterial',noun,raw);
+      continue;
+    }
+    const materialStatement = !legacy && /(?:바닥|마루|원통|석재 벽|중앙의? 벽|장의자|벽)(?:은|는)\s*/u.test(raw) && declaredFinish(raw);
     const suggestion = ai && !seedClause && !fronted && !materialStatement && (legacy ? legacyClause(raw,building.id) : inferClause(raw,building));
     const text = fronted && !/지\s*(?:마|않|말)/u.test(raw)
       ? fronted[2]+'은 '+fronted[1]+'로 마감한다'
@@ -322,6 +349,33 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
     const replacement = /대신에?|하지\s*말고|이?\s*아닌|말고/u.exec(text);
     const valueText = replacement ? text.slice(replacement.index + replacement[0].length) : text;
     if (/(?:하|바꾸|되|옮기|넓히|좁히|만들|높이|줄이|늘리|낮추|덮|깔)지\s*(?:않|마|말)/u.test(valueText)) continue;
+    if (chapel) {
+      const cross = /십자|빛의?\s*틈|슬릿/u.test(text);
+      const angle = /(?:사선|비스듬|진입|입구|대각|경사).*벽|벽.*각도/u.test(text);
+      const pew = /장의자|좌석|벤치|의자/u.test(text);
+      if (cross || angle || (pew && /열|줄/u.test(text))) {
+        const key = cross ? 'slit' : angle ? 'entryAngle' : 'rows';
+        const detail = cross ? measurement(text,base.slit,false)
+          : Number(text.match(angle ? /([+-]?\d+(?:\.\d+)?)\s*(?:도|°)/u : /([+-]?\d+(?:\.\d+)?)\s*(?:열|줄)/u)?.[1]);
+        const [min,max,message] = cross ? [.05,.65,'십자가의 틈은 5~65cm로 표현할 수 있습니다.']
+          : angle ? [8,23,'사선 벽은 8~23도 안에서 회전합니다.'] : [3,9,'장의자는 3~9열 사이의 정수로 적어 주세요.'];
+        if (detail>=min && detail<=max && (!pew || Number.isInteger(detail))) record(key,detail,text);
+        else if (/\d/u.test(text)) problem([key],message,text);
+        continue;
+      }
+      const surface = /(?:벽|장의자|벤치|의자)(?:의\s*(?:마감|재료))?\s*(?:은|는|을|를|에)\s*(.+)/u.exec(text);
+      if (surface && !/높이|길이|너비|폭|바닥/u.test(text)) {
+        const key = pew ? 'pewMaterial' : 'wallMaterial';
+        const value = finishValue('마감은 '+surface[1], undefined, false);
+        if (value) record(key, value, text);
+        else if (/마감|교체|재료/u.test(text)) problem([key],missingFinish,text);
+        continue;
+      }
+      if (/기둥|코어|원통|테라스|유리벽|계단|창문|수반|프레임|철골|데크|주방\s*블록/u.test(text)) {
+        if (/\d|바꿔|교체|마감/u.test(text)) problem([], '예배당의 치수, 벽과 바닥, 장의자, 사선 벽의 각도와 십자가 틈을 편집할 수 있습니다.',text);
+        continue;
+      }
+    }
     if (pavilion) {
       const pool = /(?:작은\s*|큰\s*|대형\s*)?(?:수반|연못)/u.exec(text);
       const wall = /벽(?:의\s*(?:재료|마감))?\s*(?:은|는|을|를)\s*/u.exec(text);
@@ -359,11 +413,11 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
     const part = finishPart.exec(text);
     const subject = part ? text.slice(0, part.index + part[0].length) : materialChange ? text.slice(0, materialChange.end) : text;
     const isDeck = /테라스|데크|현관\s*앞\s*발판/u.test(subject);
-    const isMain = /거실|주방\s*바닥|본체|집(?:은|의|을|\s)|건물|주택|실내|지붕|천장|기단|파빌리온/u.test(subject);
+    const isMain = /예배당|거실|주방\s*바닥|본체|집(?:은|의|을|\s)|건물|주택|실내|지붕|천장|기단|파빌리온/u.test(subject);
     const isStair = !part && /계단/u.test(subject);
     const isCore = /코어|주방\s*블록|원통/u.test(part?.[0] ?? subject);
-    const isGlass = !part && /유리|창(?:문|호|을|의|은)|외벽/u.test(subject);
-    const isColumn = !part && /기둥|철골|프레임/u.test(subject);
+    const isGlass = !chapel && !part && /유리|창(?:문|호|을|의|은)|외벽/u.test(subject);
+    const isColumn = !chapel && !part && /기둥|철골|프레임/u.test(subject);
     const isFloor = hasFloor.test(part?.[0] ?? subject);
     const isMove = /옮|이동|밀어|밀고|당기|당겨|이격/u.test(text);
     const hasRevision = /바[꾸꿔꾼뀌]|늘려|늘리|줄여|줄이|높여|높이|낮춰|낮추|넓혀|넓히|좁혀|좁히|만들|변경|교체|마감|시공|칠하|칠한|깔|덮|추가|철거|없애|제거/u.test(text);
@@ -473,7 +527,8 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
         const value = pending ? undefined : measurement(fragment, base[target], true) ?? measurement(fromBefore, base[target], false);
         if (value !== undefined) {
           const pavilionRanges = { length: [40, 72], width: [14, 30], height: [2.3, 6] };
-          const range = pavilion ? pavilionRanges[target] : !terrace && target === 'width' ? [6, ranges.width[1]] : ranges[target];
+          const chapelRanges = { length:[14,26], width:[4.5,9], height:[4,9] };
+          const range = chapel ? chapelRanges[target] : pavilion ? pavilionRanges[target] : !terrace && target === 'width' ? [6, ranges.width[1]] : ranges[target];
           if (!where && item.deck && terrace) {
             problem([item.key, item.deck], `본체와 테라스 중 어느 쪽의 ${item.label}${item.key === 'width' ? '을' : '를'} 바꿀까요?`, text);
           } else if (value < range[0] || value > range[1]) {

@@ -17,6 +17,7 @@ const editedView = element('view-edited');
 const originalView = element('view-original');
 const viewport = element('viewport');
 const roofButton = element('roof-visibility');
+const chapelButton = element('chapel-view');
 const planButton = element('plan');
 const modeButtons = [...element('stage-modes').querySelectorAll('button')];
 const buildingButtons = [...element('buildings').querySelectorAll('button')];
@@ -84,7 +85,7 @@ function displayModel(keys = [], redraw = true) {
   statusText(mode === 'original' || count === 0 ? '원본 모델' : `편집 반영 · ${count}개 항목`);
   const finishes = [
     ['deckMaterial', '테라스 바닥'], ['floorMaterial', active.poolWidth ? '기단 바닥' : '실내 바닥'],
-    ['coreMaterial', '원통 마감'], ['wallMaterial', '중앙 벽'], ['screenMaterial', '녹색 석재 벽'],
+    ['coreMaterial', '원통 마감'], ['wallMaterial', active.slit ? '예배당 벽' : '중앙 벽'], ['pewMaterial','장의자'], ['screenMaterial', '녹색 석재 벽'],
   ].flatMap(([key, label]) => {
     const value = active[key];
     if (!value || value === original[key]) return [];
@@ -92,6 +93,9 @@ function displayModel(keys = [], redraw = true) {
     return [`${label} ${materialLabel(value)}${note}`];
   });
   if (active.poolWidth !== original.poolWidth) finishes.push(`큰 수반 폭 ${measure.format(active.poolWidth)} m`);
+  if (active.slit!==original.slit) finishes.push('십자가 틈 '+Number((active.slit*100).toFixed(2))+'cm');
+  if (active.entryAngle!==original.entryAngle) finishes.push('사선 벽 '+active.entryAngle+'°');
+  if (active.rows!==original.rows) finishes.push('장의자 '+active.rows+'열');
   const note = element('foot-note');
   note.textContent = finishes.join(' · ') || selected.sourceLabel;
   note.classList.toggle('has-finish', Boolean(finishes.length));
@@ -341,8 +345,9 @@ function selectBuilding(id) {
     const legacyText = legacyProse(data);
     sessions.set(id, {
       observed:text, appliedText:text, mode:'edited', history:[], future:[], shared,
+      inside:Boolean(building.original.slit && (!data?.camera || data.camera.inside)),
       roofVisible:data?.roof ?? true, drawingRoofVisible:data?.planRoof ?? false,
-      camera:data?.camera, date:data?.date ?? localDate(id), minutes:data?.minutes ?? 840, drawing:data?.stage==='drawing',
+      camera:data?.camera, date:data?.date ?? localDate(id), minutes:data?.minutes ?? entry.minutes ?? 840, drawing:data?.stage==='drawing',
       legacyText,
       result:interpret(text,building.original,building,legacyText===text ? 'v1' : true), stored:Boolean(data),
     });
@@ -367,8 +372,11 @@ function selectBuilding(id) {
   editor.closest('.reading').scrollTop = 0;
   syncHistoryButtons();
   updateViewButtons();
-  roofButton.hidden = !viewer;
+  buildingButtons.find(button=>button.dataset.building===id)?.scrollIntoView({block:'nearest',inline:'nearest'});
   renderExamples();
+  element('editor-instruction').textContent=building.original.slit
+    ? '“십자가의 빛이 실처럼 가늘다.”처럼 공간을 묘사해 보세요.'
+    : '“서쪽 창 너머로 나무의 윤곽만 비친다.”처럼 공간을 묘사해 보세요.';
   saveState.textContent = loadingError || (session.shared ? '공유본 · 자동 저장 꺼짐' : session.stored ? '자동 저장본' : '이 기기에 자동 저장');
   loadingError='';
   updateSun();
@@ -430,8 +438,18 @@ element('show-sources').addEventListener('click', () => element('sources').showM
 function roofSetting() {
   return stageMode === 'drawing' ? 'drawingRoofVisible' : 'roofVisible';
 }
+chapelButton.addEventListener('click',()=>{
+  session.inside=!session.inside;
+  updateRoofVisibility();
+  persist();
+});
 function updateRoofVisibility(modeChanged = false) {
-  const visible = session[roofSetting()];
+  const chapel=Boolean(selected.building.original.slit) && stageMode!=='drawing';
+  chapelButton.hidden=!viewer || !chapel;
+  chapelButton.textContent=session.inside ? '외관 보기' : '실내 보기';
+  roofButton.hidden=!viewer || (chapel && session.inside);
+  viewer?.setInside(session.inside);
+  const visible = (chapel && session.inside) || session[roofSetting()];
   roofButton.textContent = visible ? '지붕 숨기기' : '지붕 보이기';
   if (modeChanged) viewer?.setMode(stageMode, visible);
   else viewer?.setRoofVisible(visible);
@@ -447,7 +465,7 @@ modeButtons.forEach((button) => button.addEventListener('click', () => {
   session.drawing = mode === 'drawing';
   if (!session.drawing && stageMode !== mode) {
     const night=sunAt(selected.building.id,session.date,session.minutes).night;
-    if ((mode === 'night') !== night) session.minutes = mode === 'night' ? 1320 : 840;
+    if ((mode === 'night') !== night) session.minutes = mode === 'night' ? 1320 : (selected.minutes ?? 840);
   }
   updateSun();
   persist();
@@ -501,6 +519,7 @@ function loadVersion(data) {
   session.date=data.date;
   session.minutes=data.minutes;
   session.drawing=data.stage==='drawing';
+  session.inside=Boolean(selected.building.original.slit && (!data.camera || data.camera.inside));
   session.roofVisible=data.roof;
   session.drawingRoofVisible=data.planRoof;
   session.legacyText=legacyProse(data);

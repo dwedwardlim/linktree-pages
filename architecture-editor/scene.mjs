@@ -6,7 +6,8 @@ import { RGBELoader } from './vendor/RGBELoader.js';
 import { createDrawing, drawingGrid } from './drawing.mjs';
 import { finishAppearance } from './finishes.mjs';
 import { createInteriorLights, createNightSky } from './lighting.mjs';
-import { barcelonaPavilion, corePlacement, cylinderPlacement, farnsworthHouse, glassHouse, stairPlacement } from './state.mjs';
+import { makeChapel } from './chapel.mjs';
+import { barcelonaPavilion, churchOfLight, corePlacement, cylinderPlacement, farnsworthHouse, glassHouse, stairPlacement } from './state.mjs';
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 const cylinder = new THREE.CylinderGeometry(.5, .5, 1, 12);
@@ -971,6 +972,10 @@ export function createViewer(element) {
   let contextLost = false;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let building = farnsworthHouse;
+  let house;
+  let inside=false;
+  let look=[0,0,1];
+  const inChapel=()=>inside && building===churchOfLight && stageMode!=='drawing';
   let stageMode = 'day';
   let solarDate = localDate(building.id);
   let minutes = 840;
@@ -1032,7 +1037,8 @@ export function createViewer(element) {
     const solar = sunAt(building.id, solarDate, minutes);
     const daylight = THREE.MathUtils.smoothstep(solar.altitude, -5, 25);
     const sunlight = THREE.MathUtils.smoothstep(solar.altitude, 0, 13);
-    const pavilion = building === barcelonaPavilion;
+    const chapel=building===churchOfLight;
+    const pavilion = building === barcelonaPavilion || chapel;
     const blueprint = stageMode === 'drawing';
     const night = stageMode === 'night';
     if (night) nightSky ??= createNightSky();
@@ -1059,6 +1065,25 @@ export function createViewer(element) {
       sun.position.fromArray(solar.position).multiplyScalar(50);
     }
     sun.castShadow = !blueprint && (night || sunlight > 0);
+    const extent=chapel ? 17 : 39;
+    Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent});
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias=chapel ? .012 : .065;
+    sun.shadow.radius=chapel?1.4:2.8;
+    if (inChapel()) {
+      scene.environmentIntensity=night ? .055 : .14*daylight;
+      skyLight.intensity=night ? .13 : .18+.26*daylight;
+      if (!night) sun.intensity*=1.65;
+    }
+    if (chapel && house?.userData.aperture) {
+      const {aperture,bounce,spill}=house.userData;
+      const transmission=Math.sqrt(currentState.slit/.2);
+      aperture.emissiveIntensity=night ? (inChapel() ? .045 : 1.25) : inChapel() ? .65+2.6*daylight : 0;
+      aperture.color.set(inChapel() ? '#fffff4' : '#1c2428');
+      aperture.emissive.set(night ? '#ffd598' : '#fff9ed');
+      bounce.intensity=night ? .6 : daylight*transmission*2.7;
+      spill.value=inChapel() && !night ? daylight*transmission : 0;
+    }
     landscape.visible = !blueprint && !pavilion;
     plaza.visible = !blueprint && pavilion;
     grid.visible = blueprint;
@@ -1075,6 +1100,43 @@ export function createViewer(element) {
   controls.maxZoom = 3.4;
   controls.minPolarAngle = .16;
   controls.maxPolarAngle = Math.PI / 2 - .035;
+  const eye=new THREE.PerspectiveCamera(59,1,.035,180);
+  function interiorView() {
+    const {length,height,width}=currentState;
+    const distance=.625*length;
+    const pitch=Math.atan2((height+1.1)*.44-2.53,distance)+look[1];
+    eye.position.set(-length*.125,2.53,0);
+    eye.lookAt(eye.position.x+Math.cos(look[0]),2.53+Math.tan(pitch),Math.sin(look[0]));
+    eye.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.max(height+1.1,width/eye.aspect)*.84/distance));
+    eye.zoom=look[2];
+    eye.updateProjectionMatrix();
+    return eye;
+  }
+  let drag;
+  const canvas=renderer.domElement;
+  canvas.addEventListener('pointerdown',event=>{
+    if (!inChapel() || !event.isPrimary) return;
+    canvas.setPointerCapture(event.pointerId);
+    drag={x:event.clientX,y:event.clientY,id:event.pointerId};
+  });
+  canvas.addEventListener('pointermove',event=>{
+    if (!inChapel() || drag?.id!==event.pointerId) return;
+    look[0]=THREE.MathUtils.euclideanModulo(look[0]-(event.clientX-drag.x)*.003/look[2]+Math.PI,2*Math.PI)-Math.PI;
+    look[1]=THREE.MathUtils.clamp(look[1]+(event.clientY-drag.y)*.003/look[2],-1.2,1.2);
+    drag.x=event.clientX;drag.y=event.clientY;
+    refresh();
+  });
+  canvas.addEventListener('lostpointercapture',()=>{
+    if (drag) element.dispatchEvent(new Event('view-end'));
+    drag=undefined;
+  });
+  canvas.addEventListener('wheel',event=>{
+    if (!inChapel()) return;
+    event.preventDefault();
+    look[2]=THREE.MathUtils.clamp(look[2]*Math.exp(-event.deltaY*.001),.65,2.5);
+    refresh();
+    element.dispatchEvent(new Event('view-end'));
+  },{passive:false});
   let currentState = farnsworthHouse.original;
   let drawing;
   function frameDrawing(overhead) {
@@ -1087,7 +1149,7 @@ export function createViewer(element) {
     camera.zoom = Math.min(
       (camera.right - camera.left) * .86 / projectedSize.x,
       (camera.top - camera.bottom) * .70 / projectedSize.y,
-      1.38,
+      building===churchOfLight ? 1.76 : 1.38,
     );
   }
 
@@ -1098,6 +1160,10 @@ export function createViewer(element) {
       camera.position.set(-46, 26, 74.3);
       camera.zoom = 1.08;
       controls.target.set(-4.0, 1.37, 1.70);
+    } else if (building === churchOfLight) {
+      camera.position.set(64,31,53);
+      camera.zoom=1.95;
+      controls.target.set(0,3,.35);
     } else if (building === glassHouse) {
       camera.position.set(-40, 22, 72);
       camera.zoom = 1.34;
@@ -1114,6 +1180,7 @@ export function createViewer(element) {
     const { clientWidth: width, clientHeight: height } = element;
     if (!width || !height) return;
     const aspect = width / height;
+    eye.aspect=aspect;
     const frustum = Math.max(25.5, 44 / aspect);
     camera.top = frustum / 2;
     camera.bottom = -frustum / 2;
@@ -1128,7 +1195,6 @@ export function createViewer(element) {
   resize();
   new ResizeObserver(resize).observe(element);
 
-  let house;
   let roofVisible = true;
   let glowing = [];
   let glowStarted = 0;
@@ -1148,6 +1214,7 @@ export function createViewer(element) {
   }
 
   function syncLayers() {
+    controls.enabled=!inChapel();
     if (!house) return;
     const blueprint = stageMode === 'drawing';
     const night = stageMode === 'night';
@@ -1185,7 +1252,7 @@ export function createViewer(element) {
     if (stageMode !== 'drawing' && building === barcelonaPavilion && house) {
       poolReflection.render(renderer, scene, camera, house.userData.poolSurfaces, stageMode === 'night' ? nightHorizon : daySky);
     }
-    renderer.render(scene, camera);
+    renderer.render(scene, inChapel()?interiorView():camera);
   }
 
   return {
@@ -1209,15 +1276,18 @@ export function createViewer(element) {
       const changedBuilding = nextBuilding !== building;
       if (changedBuilding) {
         building = nextBuilding;
-        applyLighting();
+        look=[0,0,1];
       }
-      if (building === barcelonaPavilion) {
+      if (building === churchOfLight) {
+        house=makeChapel(state);
+      } else if (building === barcelonaPavilion) {
         poolReflection ??= createPoolReflection();
         house = makePavilion(state, poolReflection.texture);
       } else {
         house = building === glassHouse ? makeGlassHouse(state) : makeHouse(state);
       }
       scene.add(house);
+      if (changedBuilding || building===churchOfLight) applyLighting();
       const active = new Map();
       house.traverse((mesh) => {
         if (reducedMotion.matches || !mesh.userData.fields?.some((field) => keys.includes(field))) return;
@@ -1225,6 +1295,7 @@ export function createViewer(element) {
         if (!active.has(base)) {
           const variant = base.clone();
           variant.onBeforeCompile = base.onBeforeCompile;
+          variant.customProgramCacheKey = base.customProgramCacheKey;
           active.set(base, variant);
           house.userData.transient.push(variant);
         }
@@ -1236,6 +1307,12 @@ export function createViewer(element) {
       glowStarted = performance.now();
       syncLayers();
       if (changedBuilding) home();
+    },
+    setInside(value) {
+      if (inside===value) return;
+      inside=value;
+      controls.enabled=!inChapel();
+      applyLighting();
     },
     setTime(date, value) {
       solarDate = date;
@@ -1260,9 +1337,10 @@ export function createViewer(element) {
       syncLayers();
     },
     cameraState() {
-      return { eye:camera.position.toArray(), target:controls.target.toArray(), zoom:camera.zoom };
+      return { eye:camera.position.toArray(), target:controls.target.toArray(), zoom:camera.zoom, ...(inside && building===churchOfLight ? {inside:[...look]} : {}) };
     },
-    restoreCamera({eye,target,zoom}) {
+    restoreCamera({eye,target,zoom,inside:angles}) {
+      if (angles) look=[...angles];
       camera.position.fromArray(eye);
       controls.target.fromArray(target);
       camera.zoom=zoom;
@@ -1270,9 +1348,10 @@ export function createViewer(element) {
       controls.update();
       refresh();
     },
-    home() { home(); refresh(); },
+    home() { if (inChapel()) look=[0,0,1]; else home(); refresh(); },
     plan() { if (stageMode === 'drawing') { home(true); refresh(); } },
     zoom(factor) {
+      if (inChapel()) { look[2]=THREE.MathUtils.clamp(look[2]*factor,.65,2.5); refresh(); return; }
       camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
       camera.updateProjectionMatrix();
       refresh();

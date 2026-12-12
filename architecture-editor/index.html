@@ -2,18 +2,18 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-6p13ug9Y/2TWPZMF0aIT0xv2TqxNkp62hhuZFDN2uAM='; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-lk9xqcyIhcPs/Yhe1Y5LCsIoqqzS1hphoKFCeF4tMYI='; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fdfcf8">
-  <meta name="description" content="판스워스 하우스, 글라스 하우스, 바르셀로나 파빌리온의 재료와 치수를 글로 바꾸고 3D와 도면으로 확인하세요.">
+  <meta name="description" content="판스워스 하우스, 글라스 하우스, 바르셀로나 파빌리온, 빛의 교회의 재료와 치수를 글로 바꾸고 3D와 도면으로 확인하세요.">
   <title>에디스 판스워스 하우스 · 건축 편집실</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Noto+Serif+KR:wght@400;500&display=swap">
-  <link rel="stylesheet" href="./style.css?v=cdae46571d">
-  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-  <script type="module" src="./app.mjs?v=1256a5aa70"></script>
+  <link rel="stylesheet" href="./style.css?v=7b7a6c319c">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","./catalog.mjs":"./catalog.mjs?v=1716d852a9","./chapel.mjs":"./chapel.mjs?v=29d21c1c30","./intent.mjs":"./intent.mjs?v=09d2dfc342","./project.mjs":"./project.mjs?v=4f5ed14895","./scene.mjs":"./scene.mjs?v=5ba1e6098b","./solar.mjs":"./solar.mjs?v=8b755ba8c4","./state.mjs":"./state.mjs?v=3947209438","./stories.mjs":"./stories.mjs?v=2a20c4d2ca"}}</script>
+  <script type="module" src="./app.mjs?v=510754ca65"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -35,6 +35,7 @@
       <button type="button" data-building="farnsworth" aria-pressed="true">판스워스 하우스</button>
       <button type="button" data-building="glass-house" aria-pressed="false">글라스 하우스</button>
       <button type="button" data-building="barcelona-pavilion" aria-pressed="false">바르셀로나 파빌리온</button>
+      <button type="button" data-building="church-of-light" aria-pressed="false">빛의 교회</button>
     </nav>
     <div class="project-actions">
       <button class="quiet-button" id="show-sources"><svg aria-hidden="true"><use href="#i-source" /></svg>도면과 출처</button>
@@ -79,6 +80,7 @@
             <button id="check-issues" hidden>문장 확인</button>
           </div>
           <div class="view-actions">
+            <button id="chapel-view" class="roof-visibility" type="button" hidden>외관 보기</button>
             <button id="roof-visibility" class="roof-visibility" type="button" hidden>지붕 숨기기</button>
             <div class="view-switch" role="group" aria-label="모델 비교">
               <button id="view-edited" aria-pressed="true">편집본</button>

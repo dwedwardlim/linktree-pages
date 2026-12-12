@@ -18,6 +18,12 @@ export function validateProject(obj) {
       throw new Error('시점 정보가 올바르지 않습니다.');
     }
     result.camera={eye,target,zoom};
+    const {inside}=obj.camera;
+    if (inside!==undefined) {
+      if (id!=='church-of-light' || !vector(inside) || Math.abs(inside[0])>Math.PI ||
+          Math.abs(inside[1])>1.2 || inside[2]<.65 || inside[2]>2.5) throw new Error('예배당 시점이 올바르지 않습니다.');
+      result.camera.inside=inside;
+    }
   }
   return result;
 }
