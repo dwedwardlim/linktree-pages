@@ -44,7 +44,7 @@
       <li aria-current="step"><span class="sr-only">도입</span></li>
       <li><span class="sr-only">합류</span></li>
       <li><span class="sr-only">변주</span></li>
-      <li><span class="sr-only">회귀와 종지</span></li>
+      <li><span class="sr-only">회귀</span></li>
     </ol>
     <div class="sr-only">
       <p id="phase-note" role="status"></p>
@@ -211,11 +211,16 @@ function decideHit(p,plan,step,history,at,dt){
   const busy=heard.filter(e=>e.age<beat && e.drum!=='H').length>=4
   const space=at-p.lastAttack>1.5*dt
   const h=harmony(heard,p.current??plan.chord,beat)
+  const recent = partner.filter(e => e.age < beat && e.drum !== 'H')
+  const gap = !recent.length && partner.some(e => e.age >= beat && e.age < 2 * beat)
+  const answer = gap && space && !busy && step % 4 === 2
+  const leaveRoom = recent.length >= 2 && step % 4 !== 0
   let notes=[]
   if(id===2){
     if (plan.shuffle && step % 2 === 1) return { notes, drumPitch: null }
     const changed=p.current && h.confidence>.09 && h.best.label!==p.current.label
-    if(step===6 && p.bar>=2)notes=busy?[]:['H']
+    if (answer) notes = ['T']
+    else if(step===6 && p.bar>=2)notes=busy?[]:['H']
     else if(step===0 || expected || (step===6 && p.bar<2) ||
       (reply && space && !busy && partner[0].accent>.65))notes=['K','H']
     else if(step%8===4)notes=['S','H']
@@ -225,7 +230,9 @@ function decideHit(p,plan,step,history,at,dt){
     const shuffleHat = plan.shuffle && step % 4 === 2
     if ((sixteenthFill || shuffleHat) && !notes.includes('H')) notes.push('H')
   } else if(id===1){
-    if (plan.comp.includes(step)) {
+    const planned = plan.comp.includes(step)
+    const first = step === plan.comp[0]
+    if (plan.round === opening ? planned : first || (planned && !leaveRoom) || answer) {
       const c = plan.chord
       const low=heard.find(e=>e.id===0 && e.age<beat)
       const guitar=partner[0]?.age<beat?partner[0].pitches[0]:90
@@ -260,6 +267,8 @@ const settling = 1
 const developing = 2
 const returning = 3
 const guitarPhraseBars = 2
+const minPhraseBars = 3
+const maxPhraseBars = 6
 
 function clamp(value, low, high) {
   return Math.max(low, Math.min(high, value))
@@ -348,7 +357,7 @@ function planBassRiff(player, plan, history, at, speed) {
     const step = 15 * plan.stretch / (plan.bpm * speed)
     const heard = listen(history, player.id, at - listeningDelay, 2 * length * step)
     const piano = heard.find(event => event.id === 1 && event.pitches.length >= 3 && event.age < length * step)
-    if (piano && plan.round !== returning) plan.chord = harmony([piano], plan.chord, beatsToSteps * step).best
+    if (piano) plan.chord = harmony([piano], plan.chord, beatsToSteps * step).best
 
     if (!plan.shuffle) {
       // Follow one nearby kick while keeping the other riff accents.
@@ -387,15 +396,29 @@ function shuffleOffset(slot) {
   return slot % beatsToSteps === 2 ? 2 / 3 : 0
 }
 
-function cadenceNotes(id, step, plan) {
-  const [root, third, fifth, seventh] = plan.chord.notes
-  if (plan.cadence === 'tonic' && step !== 0) return []
-  if (id === 0) return step === 0 ? [near(38, root)] : step === 8 ? [near(38, fifth)] : []
-  if (id === 1) return step === 0 ? [near(53, root), near(58, third), near(63, seventh), near(68, fifth)]
-    : step === 6 ? [near(58, third), near(64, seventh)] : []
-  if (id === 2) return step === 0 ? ['K', 'H'] : step === 4 ? ['S'] : step === plan.steps.length - 2 ? ['T'] : []
-  if (plan.cadence === 'tonic') return [near(72, root)]
-  return step === 2 ? [near(70, fifth)] : step === 7 ? [near(72, third)] : []
+function phraseComplete(heard, bars, beat) {
+  if (bars < minPhraseBars) return false
+  const recent = heard.filter(event => event.age < 3 * beat)
+  const locked = recent.filter(kick => kick.kick && recent.some(bass =>
+    bass.id === 0 && Math.abs(kick.at - bass.at) < .14 * beat)).length
+  const replies = recent.filter(event =>
+    (event.id === 1 || event.id === 3) && event.age < beat).length
+  if (replies === 0 && locked) return true
+  if (replies >= 3) return false
+  return Math.random() < .18 + .21 * (bars - minPhraseBars) + .15 * Math.min(2, locked)
+}
+
+function followPartner(player, history, at, speed) {
+  const partner = [2, 3, 0, 1][player.id]
+  const beat = 60 / (player.bpm * speed)
+  const heard = listen(history, player.id, at - listeningDelay, beat * 10)
+  const pulse = estimatePulse(heard.filter(event => event.id === partner))
+  if (!pulse || pulse.confidence <= .48) return
+  const ratio = pulse.bpm / (player.bpm * speed)
+  if (ratio > .72 && ratio < 1.4) {
+    const adjustment = clamp((ratio - 1) * .24, -.045, .045)
+    player.bpm = clamp(player.bpm * (1 + adjustment), 74, 133)
+  }
 }
 
 class Ensemble {
@@ -404,8 +427,8 @@ class Ensemble {
     this.history = []
     this.section = opening
     this.sectionBars = 0
-    this.formBars = 0
     this.finished = false
+    this.pending = null
     this.formAt = Infinity
     this.motif = []
     this.guitarLoopBar = 0
@@ -437,18 +460,16 @@ class Ensemble {
 
   get nextTime() {
     if (this.finished) return Infinity
-    return Math.min(this.countIn?.at ?? Infinity, this.nextPlayer.at, this.formAt, this.cadence?.end ?? Infinity)
+    if (this.pending) return this.pending.at
+    return Math.min(this.countIn?.at ?? Infinity, this.nextPlayer.at, this.formAt)
   }
 
   delay(seconds) {
     for (const player of this.players) player.at += seconds
     if (this.countIn) this.countIn.at += seconds
+    if (this.pending) this.pending.at += seconds
     this.formAt += seconds
     this.anchor += seconds
-    if (this.cadence) {
-      this.cadence.at += seconds
-      this.cadence.end += seconds
-    }
   }
 
   followKit(at, speed) {
@@ -464,55 +485,46 @@ class Ensemble {
     return recent
   }
 
-  beginCadence(at, speed) {
-    const step = 15 / (this.pulseBpm * speed)
-    const length = this.meter * beatsToSteps
-    this.cadence = { at, step, length, end: at + 2 * length * step }
-    this.formAt = Infinity
-    for (const player of this.players) {
-      player.at = at
-      player.bpm = this.pulseBpm
-      player.meter = this.meter
-      player.cadenceStep = 0
-      player.cadenceBar = player.bar + 1
-      player.plan = null
-    }
-    return { kind: 'cadence', at, formBars: this.formBars }
-  }
-
   advanceForm(at, speed) {
-    this.formBars++
     this.sectionBars++
     const heard = this.followKit(at, speed)
+    const beat = 60 / (this.pulseBpm * speed)
     const elapsed = this.sectionBars
-    let next = this.section
+    const cutoff = at - listeningDelay
+    let ready
     if (this.section === opening) {
-      if (elapsed >= 2 && Math.max(this.openingLoopAt, this.openingPianoAt) <= at - listeningDelay) {
-        const piano = heard.filter(event => event.id === 1)
-        const guess = harmony(piano, chord(this.home, 0), 60 / (this.pulseBpm * speed))
-        if (guess.confidence > .15) this.home = guess.best.notes[0]
-        next = settling
-      }
+      ready = Math.max(this.openingLoopAt, this.openingPianoAt) <= cutoff
     } else if (this.section === settling) {
       const tempi = this.players.map(player => player.bpm)
       const clustered = Math.max(...tempi) - Math.min(...tempi) <= 5
-      const groove = heard.some(kick => kick.kick && heard.some(bass => bass.id === 0 && Math.abs(bass.at - kick.at) < .09))
-      if (elapsed >= 2 && clustered && groove || elapsed >= 7) next = developing
+      const groove = heard.some(kick => kick.kick && heard.some(bass =>
+        bass.id === 0 && Math.abs(bass.at - kick.at) < .09))
+      ready = clustered && groove
     } else if (this.section === developing) {
-      if (elapsed >= 3 && this.usedDevelopment || elapsed >= 5) next = returning
-    } else if (elapsed >= 2 && this.motifReturnedAt <= at - listeningDelay) {
-      return this.beginCadence(at, speed)
+      ready = this.usedDevelopment
+    } else {
+      ready = this.motifReturnedAt <= cutoff
     }
-    if (next !== this.section) {
-      this.section = next
+    if (elapsed >= maxPhraseBars || (ready && phraseComplete(heard, elapsed, beat))) {
+      if (this.section === returning) {
+        this.finished = true
+        return { kind: 'finish', at: this.history.at(-1)?.at ?? at }
+      }
+      if (this.section === opening) {
+        const piano = heard.filter(event => event.id === 1)
+        const guess = harmony(piano, chord(this.home, 0), beat)
+        if (guess.confidence > .15) this.home = guess.best.notes[0]
+      }
+      this.section++
       this.sectionBars = 0
     }
     this.anchor = at
-    this.formAt = at + this.meter * 60 / (this.pulseBpm * speed)
+    this.formAt = at + this.meter * beat
     return { kind: 'form', at, round: this.section }
   }
 
   nextMeasure(player, at, speed) {
+    if (player.bar > 0) followPartner(player, this.history, at, speed)
     let stretch = 1
     if (this.section >= settling) {
       player.bpm += clamp((this.pulseBpm - player.bpm) * .47, -10, 10)
@@ -537,9 +549,13 @@ class Ensemble {
       player.compLoop ??= learnComp(heard, key, player.meter, beat, this.anchor)
       const loop = player.compLoop
       degree = loop.degrees[loop.index++ % loop.degrees.length]
+      const low = heard.find(e => e.id === 0 && e.age < beat && e.held > .35 * beat && e.accent > .6)
+      if (low) {
+        const bassDegree = pc(low.pitches[0] - key)
+        if (player.progression.includes(bassDegree)) degree = bassDegree
+      }
       comp = loop.slots
     }
-    if (this.section === returning) degree = 0
     const shuffle = (player.id === 0 || player.id === 2) && (this.section === settling || this.section === returning)
     const plan = { meter: player.meter, bpm: player.bpm, steps: Array(length), chord: chord(key, degree), stretch, round: this.section, comp, shuffle }
     if (player.id === 0) {
@@ -560,21 +576,6 @@ class Ensemble {
     return plan
   }
 
-  advanceCadence(player, muted) {
-    const { length, step: duration } = this.cadence
-    const position = player.cadenceStep++
-    const { id, at, meter, bpm } = player
-    const step = position % length
-    const cadence = position < length ? 'dominant' : 'tonic'
-    const plan = { meter, bpm, steps: Array(length), chord: chord(this.home, cadence === 'dominant' ? 7 : 0), cadence }
-    const notes = cadenceNotes(id, step, plan)
-    const accent = step === 0 ? 1.12 : .65
-    this.rememberAttack(id, at, notes, accent, duration, muted)
-    player.at = position + 1 < 2 * length ? this.cadence.at + (position + 1) * duration : Infinity
-    return { kind: 'step', id, at, round: returning, bar: player.cadenceBar + Number(cadence === 'tonic'),
-      step, duration, accent, notes, harmony: plan.chord.label, plan, cadence }
-  }
-
   rememberAttack(id, at, notes, accent, duration, muted, hold) {
     if (!notes.length || muted[id]) return
     this.history.push({ id, at, hold: hold ?? duration * [2.2, 2.7, 1, 2][id], accent, pitches: id === 2 ? [] : notes,
@@ -588,13 +589,6 @@ class Ensemble {
       return event
     }
     const player = this.nextPlayer
-    if (this.cadence) {
-      if (!Number.isFinite(player.at)) {
-        this.finished = true
-        return { kind: 'finish', at: this.cadence.end }
-      }
-      return this.advanceCadence(player, muted)
-    }
     if (this.formAt <= player.at) return this.advanceForm(this.formAt, speed)
 
     const { id, at } = player
@@ -613,10 +607,28 @@ class Ensemble {
     let notes, drumPitch, loopTones
     if (plan.bassRiff) {
       notes = bassHit ? [bassHit.note] : []
+      if (!bassHit && step % beatsToSteps === 2 && at - player.lastAttack > 1.5 * duration) {
+        const beat = duration * beatsToSteps
+        const heard = listen(this.history, id, at - listeningDelay, 2 * beat)
+        const kicks = heard.filter(event => event.kick)
+        if (kicks.length && kicks[0].age >= beat && heard.filter(e => e.age < beat && e.drum !== 'H').length < 4) {
+          notes = [near(38, plan.chord.notes[2])]
+        }
+      }
+      if (notes.length) player.lastAttack = at
     } else if (plan.motif) {
       notes = []
-      if (motifEntry) {
-        const hit = fitLoopNote(player, plan, motifSlot, this.history, at, duration)
+      let playSlot = motifSlot
+      // Answer a pause in the comp with a short echo between motif notes.
+      if (!motifEntry && plan.round !== opening && !plan.reprise &&
+          step % beatsToSteps === 2 && at - player.lastAttack > 1.5 * duration &&
+          !plan.motif.some(entry => entry.slot === step + 1)) {
+        const beat = duration * beatsToSteps
+        const piano = listen(this.history, id, at - listeningDelay, 2 * beat).find(e => e.id === 1)
+        if (piano && piano.age >= beat) playSlot = plan.motif.findLastIndex(entry => entry.slot < step)
+      }
+      if (playSlot >= 0) {
+        const hit = fitLoopNote(player, plan, playSlot, this.history, at, duration)
         notes = [hit.note]
         loopTones = hit.tones
         player.lastAttack = at
@@ -714,7 +726,7 @@ function encodeMidi(events, origin, initialMutes, finish) {
 const midi = document.getElementById('midi')
 let songEvents, songStart, songMutes
 function publishMidi() {
-  const file = encodeMidi(songEvents,songStart,songMutes,end-1.4)
+  const file = encodeMidi(songEvents,songStart,songMutes,end)
   if (midi.hasAttribute('href')) URL.revokeObjectURL(midi.href)
   midi.href = URL.createObjectURL(new Blob([file],{type:'audio/midi'}))
   midi.download = 'The-Rattles-'+Date.now()+'.mid'
@@ -774,7 +786,7 @@ const phaseNotes = [
   '기타가 첫 선율을 반복하고 피아노가 코드와 리듬을 탐색합니다.',
   '피아노 반주가 반복되기 시작하고 기타의 선율이 화음에 맞춰 바뀝니다.',
   '반복되는 리듬 위에서 피아노는 화음을 채우고 기타는 선율을 변주합니다.',
-  '처음 기타 동기가 돌아오고 밴드가 종지로 향합니다.',
+  '기타가 처음 연주한 선율을 다시 들려줍니다.',
 ]
 const phases = Array.from($('phases').children)
 const phaseNote = $('phase-note')
@@ -829,10 +841,6 @@ function showEvent(event) {
     return
   }
   if (event.kind === 'form') { showPhase(event.round); return }
-  if (event.kind === 'cadence') {
-    phaseNote.textContent = '밴드가 마지막 화음을 맺습니다.'
-    return
-  }
   if (event.kind !== 'step') return
   const track = tracks[event.id]
   clearCursor(track)
@@ -929,9 +937,23 @@ function tick() {
   if (!running) return
   const time = ac.currentTime
   if (ensemble.nextTime < time) ensemble.delay(time + .025 - ensemble.nextTime)
-  while (ensemble.nextTime < time + .11) {
-    const event = ensemble.advance(speed, muted)
-    if (event.kind === 'finish') { end = event.at + 1.4; break }
+  // Once a return can end, look through empty slots up to the next attack.
+  // Keep that attack pending until it enters the normal audio scheduling window.
+  const horizon = time + .11
+  while (ensemble.pending || !ensemble.finished) {
+    const returningSoon = ensemble.section === returning && ensemble.sectionBars >= minPhraseBars - 1
+    if (!ensemble.pending && !returningSoon && ensemble.nextTime >= horizon) break
+    const event = ensemble.pending ?? ensemble.advance(speed, muted)
+    if (event.kind === 'finish') {
+      end = event.at
+      queue = queue.filter(item => item.at <= end)
+      break
+    }
+    if (event.at >= horizon && (event.kind !== 'step' || (event.notes.length && !muted[event.id]))) {
+      ensemble.pending = event
+      break
+    }
+    ensemble.pending = null
     if (event.kind === 'countIn') {
       scheduleCountIn(event)
       continue
@@ -949,6 +971,9 @@ function tick() {
   if (time >= end) {
     running = false
     finished = true
+    tracks.forEach(clearCursor)
+    last.fill(-10)
+    draw(time)
     publishMidi()
     phaseNote.textContent = '곡을 마쳤습니다. MIDI를 다운로드할 수 있습니다.'
     state()
@@ -975,7 +1000,6 @@ document.addEventListener('keydown', event => {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
   if (event.code === 'ArrowRight' || event.code === 'ArrowLeft') {
     event.preventDefault()
-    if (ensemble.cadence) return
     speed = Math.max(.75, Math.min(1.35, speed + (event.code === 'ArrowRight' ? .12 : -.12)))
     if (started) tempo.textContent = `${Math.round(ensemble.players[3].bpm * speed)} BPM`
   }
