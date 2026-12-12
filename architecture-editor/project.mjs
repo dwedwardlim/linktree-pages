@@ -3,7 +3,7 @@ import { catalog } from './catalog.mjs';
 import { validDate } from './solar.mjs';
 
 export function validateProject(obj) {
-  if (!obj || obj.v!==1 || !catalog.has(obj.id) || typeof obj.text!=='string' || obj.text.length>maxTextLength
+  if (!obj || ![1,2].includes(obj.v) || !catalog.has(obj.id) || typeof obj.text!=='string' || obj.text.length>maxTextLength
     || !validDate(obj.date) || !Number.isInteger(obj.minutes) || obj.minutes<0 || obj.minutes>=1440
     || !['day','night','drawing'].includes(obj.stage) || !['roof','planRoof','ai'].every(k=>typeof obj[k]==='boolean')) {
     throw new Error('저장한 편집본의 형식이나 길이를 확인해 주세요.');

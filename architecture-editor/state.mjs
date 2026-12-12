@@ -1,4 +1,5 @@
-import { inferClause } from './intent.mjs';
+import { inferClause, requestTone } from './intent.mjs';
+import { inferClause as legacyClause } from './intent-v1.mjs';
 import { finishFromName, isCustomFinish, materialLabel, materialPatterns } from './finishes.mjs';
 import { barcelonaStory, farnsworthStory, glassHouseStory } from './stories.mjs';
 
@@ -13,12 +14,12 @@ export const original = Object.freeze({
 export const story = farnsworthStory;
 
 export const examples = [
-  ['트래버틴을 대리석으로', '트래버틴을 대리석으로 바꾼다.'],
-  ['테라스에 해링본 목재', '테라스 바닥은 해링본 목재로 마감한다.'],
-  ['테라스에 코르크', '테라스 바닥은 따뜻한 갈색의 코르크로 마감한다.'],
-  ['테라스를 넓히기', '테라스의 폭을 두 배로 넓힌다. 테라스 바닥은 어두운 현무암으로 마감한다.'],
-  ['유리를 흐리게', '서쪽 유리벽은 반투명하게 만들고, 남쪽 유리에는 푸른 색조를 넣는다.'],
-  ['집의 비례 바꾸기', '집의 길이는 28m로 하고, 실내 천장은 3.5m로 높인다.'],
+  ['머리 위의 여백', '머리 위로 천장이 아득히 솟아 있다.', true],
+  ['발밑의 온기', '발밑에는 따뜻한 나뭇결이 흐른다.', true],
+  ['서쪽 창의 풍경', '서쪽 창 너머로 나무의 윤곽만 어렴풋이 비친다.', true],
+  ['너른 테라스', '테라스는 마당처럼 넓게 펼쳐져 있다.', true],
+  ['테라스의 해링본 목재', '테라스 바닥은 해링본 목재다.'],
+  ['본체의 비례', '본체의 길이는 28m다. 실내 높이는 3.5m다.'],
 ];
 
 export const farnsworthHouse = { id: 'farnsworth', original, story, examples };
@@ -33,11 +34,11 @@ export const glassHouse = {
   }),
   story: glassHouseStory,
   examples: [
-    ['벽돌 바닥을 목재로', '실내 벽돌 바닥을 목재로 바꾼다.'],
-    ['바닥에 해링본 목재', '실내 바닥은 해링본 목재로 마감한다.'],
-    ['원통에 무광 황동', '원통의 마감은 무광 황동으로 바꾼다.'],
-    ['벽돌 원통 넓히기', '벽돌 원통의 지름은 4m로 하고, 원통을 남쪽으로 50cm 옮긴다.'],
-    ['서쪽 유리를 반투명하게', '서쪽 유리벽을 반투명하게 만들고, 집의 길이는 19m로 늘린다.'],
+    ['원통의 금빛', '원통은 오래된 금빛을 은은하게 머금고 있다.', true],
+    ['엇갈리는 나뭇결', '바닥에는 나뭇결이 사선으로 엇갈린다.', true],
+    ['서쪽 창의 안개', '서쪽 창 너머의 풍경은 안개처럼 흐릿하다.', true],
+    ['벽돌 원통의 지름', '원통의 지름은 4m다.'],
+    ['해링본 목재', '실내 바닥은 해링본 목재다.'],
   ],
 };
 
@@ -51,10 +52,11 @@ export const barcelonaPavilion = {
   }),
   story: barcelonaStory,
   examples: [
-    ['오닉스 벽을 무광 황동으로', '중앙 오닉스 벽을 무광 황동으로 바꾼다.'],
-    ['큰 수반을 넓히기', '큰 수반의 폭을 12m로 하고, 큰 수반의 물빛을 청록색으로 바꾼다.'],
-    ['바닥에 짙은 현무암', '기단 바닥은 검은 현무암으로 마감한다.'],
-    ['바닥에 해링본 목재', '기단 바닥은 해링본 목재로 마감한다.'],
+    ['수반에 담긴 바다', '큰 수반에는 지중해의 물빛이 고여 있다.', true],
+    ['묵직한 중앙 벽', '중앙의 벽은 검고 묵직한 화산석을 닮았다.', true],
+    ['낮은 천장', '천장은 손끝에 닿을 듯 낮다.', true],
+    ['수반의 폭', '큰 수반의 폭은 12m다.'],
+    ['해링본 목재', '기단 바닥은 해링본 목재다.'],
   ],
 };
 
@@ -185,6 +187,15 @@ function namedReplacement(text, currentValues) {
   }
 }
 
+function declaredFinish(phrase, directWallEdit = false) {
+  const declaration = /(?:이다|입니다|이에요|예요)$/u.exec(phrase);
+  if (declaration) return phrase.slice(0, declaration.index);
+  if (phrase.endsWith('다') && phrase.length > 1 && !/(?:하다|된다|보인다|느껴진다|같다|않다|스럽다|있다|없다|진다|린다|는다|흐른다)$/u.test(phrase)) {
+    const ending = phrase.charCodeAt(phrase.length - 2) - 0xac00;
+    if (directWallEdit || (ending >= 0 && ending < 11172 && ending % 28 === 0)) return phrase.slice(0, -1);
+  }
+}
+
 function finishValue(text, seedValue, named, directWallEdit = false) {
   if (seedValue !== undefined) return finishFromName(seedValue);
   const subject = finishSubject.exec(text);
@@ -198,12 +209,8 @@ function finishValue(text, seedValue, named, directWallEdit = false) {
   const laid = /(?:을|를)\s*(?:깔|깐|입[히힌]|바[르른]|붙[이인]|덮|시공|사용|쓴|쓰)/u.exec(phrase);
   if (subject && laid) return finishFromName(phrase.slice(0, laid.index));
   if (subject || named) {
-    const declaration = /(?:이다|입니다|이에요|예요)$/u.exec(phrase);
-    if (declaration) return finishFromName(phrase.slice(0, declaration.index));
-    if (phrase.endsWith('다') && phrase.length > 1) {
-      const ending = phrase.charCodeAt(phrase.length - 2) - 0xac00;
-      if (directWallEdit || (ending >= 0 && ending < 11172 && ending % 28 === 0)) return finishFromName(phrase.slice(0, -1));
-    }
+    const name = declaredFinish(phrase, directWallEdit);
+    if (name !== undefined) return finishFromName(name);
   }
   if (named) return finishFromName(phrase);
   return byPattern(materialPatterns, phrase);
@@ -263,6 +270,7 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
   previous ??= base;
   const tooLong = (message, text) => ({ state: { ...previous }, issues: [{ message, text: text.slice(0, 72) }] });
   if (input.length > maxTextLength) return tooLong('본문을 30,000자 이내로 줄여 주세요. 이전 모델을 유지합니다.', input);
+  const legacy = ai === 'v1';
   const parts = clauses(input);
   const oversized = parts.find((part) => part.length > maxClauseLength);
   if (oversized) return tooLong('긴 문장을 나눠 주세요. 한 문장은 1,200자까지 해석합니다.', oversized);
@@ -280,16 +288,23 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
     keys.forEach((key) => blocked.add(key));
     if (issues.length < 10 && !issues.some((issue) => issue.message === message && issue.text === text)) issues.push({ message, text });
   };
+  let inference;
   const record = (key, value, text, replaces) => {
+    const prior = changes.get(key);
+    if (!legacy && inference && prior && !prior.inference) return;
+    if (!legacy && !inference && prior?.inference) changes.delete(key);
     if (typeof value === 'number') value = round(value);
     if (changes.has(key) && changes.get(key).value !== value && changes.get(key).value !== replaces) {
       problem([key], '같은 부위에 두 가지 값이 있습니다. 적용할 표현 하나를 남겨 주세요.', text);
     }
-    changes.set(key, { value, text });
+    changes.set(key, { value, text, inference });
   };
 
   const inferred = [];
-  for (const raw of parts) {
+  // Split coordinated descriptions only at a new subject, leaving adjectives together.
+  const descriptions = ai && !legacy ? parts.flatMap(part => sourceClauses.has(part) ? [part] :
+    part.split(/(?<=[고며데만])\s+(?=(?:그\s+)?(?:발밑|발끝|[동서남북]쪽|유리|창|바닥|실내|테라스|거실|기단|원통|중앙|큰\s*수반|천장|머리\s*위|집은))/u)) : parts;
+  for (const raw of descriptions) {
     if (raw === paragraphBreak || sourceClauses.has(raw)) {
       context = null;
       continue;
@@ -297,11 +312,13 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
     const seedClause = templates.some(({ prefix, suffix }) => raw.startsWith(prefix) && raw.endsWith(suffix));
     // Korean can put the finish before the target, including names ending in 마루.
     const fronted = /^(.{1,72}?)(?:을|를)\s+((?:테라스|실내|기단|거실|데크)\s*바닥)(?:에|에는)\s*(?:깔|깐|시공|입히|붙이)(?!지\s*(?:마|않))/u.exec(raw);
-    const suggestion = ai && !seedClause && !fronted && inferClause(raw, building.id);
+    const materialStatement = !legacy && /(?:바닥|마루|원통|석재 벽|중앙의? 벽)(?:은|는)\s*/u.test(raw) && declaredFinish(raw);
+    const suggestion = ai && !seedClause && !fronted && !materialStatement && (legacy ? legacyClause(raw,building.id) : inferClause(raw,building));
     const text = fronted && !/지\s*(?:마|않|말)/u.test(raw)
       ? fronted[2]+'은 '+fronted[1]+'로 마감한다'
       : suggestion ? suggestion.replace(/\.$/u,'') : raw;
-    if (suggestion) inferred.push({ raw, suggestion });
+    inference = suggestion ? { raw, suggestion } : undefined;
+    if (inference) inferred.push(inference);
     const replacement = /대신에?|하지\s*말고|이?\s*아닌|말고/u.exec(text);
     const valueText = replacement ? text.slice(replacement.index + replacement[0].length) : text;
     if (/(?:하|바꾸|되|옮기|넓히|좁히|만들|높이|줄이|늘리|낮추|덮|깔)지\s*(?:않|마|말)/u.test(valueText)) continue;
@@ -403,7 +420,8 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
     if (isGlass) {
       const sides = Object.keys(directions).filter((side) => directions[side].test(text));
       const relevant = sides.length ? sides : Object.keys(directions);
-      const mode = glassMode(valueText);
+      const ambiguous = requestTone.test(raw) || /(?:뿌옇|흐리|흐릿하|맑|선명하)지\s*않/u.test(raw);
+      const mode = !legacy && ambiguous && !/투명/u.test(raw) ? undefined : glassMode(valueText);
       const tint = readColor(valueText);
       relevant.forEach((side) => {
         if (mode) record(`glass${side}`, mode, text);
@@ -521,5 +539,8 @@ export function interpret(input, previous, building = farnsworthHouse, ai = true
     const match = inferred.find(entry => entry.suggestion === issue.text + '.');
     if (match) issue.text = match.raw;
   }
-  return inferred.length ? { state: next, issues, inferred } : { state: next, issues };
+  const active = new Set([...changes].filter(([key,change])=>change.inference && !blocked.has(key) && next[key]===change.value)
+    .map(([,change])=>change.inference));
+  const applied = legacy ? inferred : inferred.filter(item=>active.has(item));
+  return applied.length ? { state:next, issues, inferred:applied } : { state:next, issues };
 }

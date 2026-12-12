@@ -1,6 +1,6 @@
 import { clockLabel, localDate, sunAt, validDate } from './solar.mjs';
 import { draft, saveDraft, saved, saveVersion, removeVersion, readShare, shareLink } from './project.mjs';
-import { suggestions } from './intent.mjs';
+import { requestTone } from './intent.mjs';
 import { createViewer } from './scene.mjs';
 import { catalog } from './catalog.mjs';
 import { finishAppearance, isCustomFinish, materialLabel } from './finishes.mjs';
@@ -127,8 +127,9 @@ function selectPhrase(phrase) {
 function showIssues() {
   const { result } = session;
   const notes = element('interpretations');
-  notes.hidden = !result.inferred?.length;
-  notes.replaceChildren(...(result.inferred ?? []).slice(0,6).map(({raw,suggestion})=>{
+  const inferred = readingMode(session.appliedText)==='v1' ? [] : result.inferred ?? [];
+  notes.hidden = !inferred.length;
+  notes.replaceChildren(...inferred.slice(0,6).map(({raw,suggestion})=>{
     const button=document.createElement('button');
     button.textContent='AI · '+suggestion;
     button.title=raw;
@@ -150,9 +151,14 @@ function showIssues() {
   }
 }
 
+// Preserve saved scenes until their prose or interpretation setting changes.
+function readingMode(text) {
+  return session.ai && text===session.legacyText ? 'v1' : session.ai;
+}
+
 function applyText(text, fallback = session.result.state) {
   const previous = session.result.state;
-  session.result = interpret(text, fallback, selected.building, session.ai);
+  session.result = interpret(text, fallback, selected.building, readingMode(text));
   session.appliedText = text;
   persist();
   syncHistoryButtons();
@@ -182,7 +188,7 @@ function syncHistoryButtons() {
 function saveSnapshot(stack, text) {
   if (stack.at(-1)?.text === text) return;
   const { appliedText, result } = session;
-  const state = appliedText === text ? result.state : interpret(text, result.state, selected.building, session.ai).state;
+  const state = appliedText === text ? result.state : interpret(text, result.state, selected.building, readingMode(text)).state;
   stack.push({ text, state });
   // Preserve a single oversized paste for undo without retaining 100 copies of it.
   let size = 0;
@@ -288,7 +294,7 @@ function renderSources() {
 }
 
 function renderExamples() {
-  const buttons = selected.building.examples.map(([label, sentence]) => {
+  const buttons = selected.building.examples.filter(([, , aiOnly])=>!aiOnly || session.ai).map(([label, sentence]) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.append(icon('plus'), label);
@@ -318,7 +324,7 @@ function selectBuilding(id) {
   if (session) session.camera=viewer?.cameraState();
   clearTimeout(timer);
   if (session && session.observed !== session.appliedText) {
-    session.result = interpret(session.observed, session.result.state, selected.building, session.ai);
+    session.result = interpret(session.observed, session.result.state, selected.building, readingMode(session.observed));
     session.appliedText = session.observed;
   }
   selected = entry;
@@ -335,7 +341,8 @@ function selectBuilding(id) {
       observed:text, appliedText:text, mode:'edited', history:[], future:[], ai, shared,
       roofVisible:data?.roof ?? true, drawingRoofVisible:data?.planRoof ?? false,
       camera:data?.camera, date:data?.date ?? localDate(id), minutes:data?.minutes ?? 840, drawing:data?.stage==='drawing',
-      result:interpret(text,building.original,building,ai), stored:Boolean(data),
+      legacyText:data?.v===1 ? text : null,
+      result:interpret(text,building.original,building,ai && data?.v===1 ? 'v1' : ai), stored:Boolean(data),
     });
   }
   session = sessions.get(id);
@@ -364,7 +371,6 @@ function selectBuilding(id) {
   loadingError='';
   updateSun();
   renderSources();
-  renderExamples();
   showIssues();
   displayModel();
   if (session.camera) viewer?.restoreCamera(session.camera);
@@ -474,7 +480,7 @@ dateField.addEventListener('change',()=>{
   persist();
 });
 function project() {
-  return { v:1,id:selected.building.id,text:session.observed,stage:stageMode,camera:viewer?.cameraState(),
+  return { v:session.observed===session.legacyText ? 1 : 2,id:selected.building.id,text:session.observed,stage:stageMode,camera:viewer?.cameraState(),
     minutes:session.minutes,date:session.date,roof:session.roofVisible,planRoof:session.drawingRoofVisible,ai:session.ai };
 }
 function persist() {
@@ -484,14 +490,17 @@ function persist() {
   catch { saveState.textContent='자동 저장 불가'; }
 }
 function syncAI() {
+  renderExamples();
+  element('open-ai').disabled=!session.ai;
   element('toggle-ai').setAttribute('aria-pressed',session.ai);
   element('editor-instruction').textContent=session.ai
-    ? '밑줄 친 값을 바꾸거나 “천장이 좀 답답해”처럼 적어 보세요.'
+    ? '“서쪽 창 너머로 나무의 윤곽만 비친다.”처럼 공간을 묘사해 보세요.'
     : '치수와 재료 이름을 직접 적어 보세요. AI 해석은 꺼져 있습니다.';
 }
 element('toggle-ai').addEventListener('click',()=>{
   clearTimeout(timer);
   session.ai=!session.ai;
+  session.legacyText=null;
   syncAI();
   view('edited');
   applyText(session.observed,selected.building.original);
@@ -509,6 +518,7 @@ function loadVersion(data) {
   session.roofVisible=data.roof;
   session.drawingRoofVisible=data.planRoof;
   session.ai=data.ai;
+  session.legacyText=data.v===1 ? data.text : null;
   writeEditor(data.text);
   syncAI();
   view('edited');
@@ -594,38 +604,46 @@ copy.addEventListener('click',async()=>{
 });
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#edit=')) location.reload();});
 
-const wish=element('wish');
-const proposal=element('proposal');
+const description=element('description');
 const aiInfo=element('ai-info');
 const addProposal=element('insert-proposal');
 const suggest=element('suggest');
 let generation=0;
-function checkProposal() {
-  const text=proposal.value.trim();
-  const result=interpret(text,undefined,selected.building,false);
-  const changed=Object.keys(result.state).some(k=>result.state[k]!==selected.building.original[k]);
-  addProposal.disabled=!text || !!result.issues.length || !changed;
-  return !addProposal.disabled;
-}
-function resetProposal() {
+function previewDescription() {
   generation++;
-  proposal.value='';
-  suggest.disabled=false;
   addProposal.disabled=true;
-  aiInfo.textContent='이 기기의 한국어 건축 문장 모델을 사용합니다.';
+  suggest.hidden=true;
+  const text=description.value.trim();
+  if (!text) { aiInfo.textContent='본문에는 직접 쓴 묘사가 그대로 들어갑니다.'; return; }
+  if (requestTone.test(text)) {
+    aiInfo.textContent='지금 눈앞에 있는 건물의 모습을 서술해 보세요.';
+    return;
+  }
+  const reading=interpret(text,undefined,selected.building);
+  if (!reading.inferred?.length) {
+    aiInfo.textContent='천장이나 바닥, 창처럼 감각이 느껴지는 곳을 함께 묘사해 보세요. 치수와 재료는 본문에 직접 적을 수 있습니다.';
+    suggest.hidden=!window.LanguageModel;
+    return;
+  }
+  const combined=interpret(session.observed.trimEnd()+'\n\n'+text,session.result.state,selected.building);
+  const applied=reading.inferred.filter(i=>combined.inferred?.some(j=>j.raw===i.raw && j.suggestion===i.suggestion));
+  if (combined.issues.length || !applied.length) {
+    aiInfo.textContent=combined.issues[0]?.message ?? '본문에 직접 적은 치수와 재료가 우선합니다.';
+    return;
+  }
+  aiInfo.textContent=applied.map(i=>i.suggestion).join(' ');
+  addProposal.disabled=false;
+  return true;
 }
 element('open-ai').addEventListener('click',()=>{
-  wish.value='';
-  resetProposal();
+  description.value='';
+  previewDescription();
   element('ai-dialog').showModal();
-  wish.focus();
+  description.focus();
 });
-wish.addEventListener('input',resetProposal);
-proposal.addEventListener('input',()=>{
-  aiInfo.textContent=checkProposal()?'미리 확인한 문장을 본문에 추가하세요.':'적용할 부위와 새 값이 있는지 확인하세요.';
-});
+description.addEventListener('input',previewDescription);
 for(const example of document.querySelectorAll('.prompt-samples button')) {
-  example.addEventListener('click',()=>{wish.value=example.textContent; resetProposal(); suggest.click();});
+  example.addEventListener('click',()=>{description.value=example.textContent; previewDescription();});
 }
 element('ai-dialog').addEventListener('close',()=>{generation++;});
 async function browserProposal(input) {
@@ -636,34 +654,29 @@ async function browserProposal(input) {
   const signal=AbortSignal.timeout(12000);
   const local=await window.LanguageModel.create({...options,signal});
   try {
-    const rules='건축 편집 요청을 한국어 명령문으로 바꾸세요. 설명 없이 최대 세 문장. 건물은 '+selected.name+
-      '입니다. 바꿀 수 있는 요소는 '+selected.measurements.map(([label])=>label).join(', ')+
-      ', 유리 투명도, 기둥 색상, 바닥 재료입니다. 예시: '+selected.building.examples.map(([,s])=>s).join(' ');
-    return (await local.prompt(rules+'\n요청: '+input,{signal})).trim().slice(0,1000);
+    const rules='다음 글은 '+selected.name+'에 대한 묘사입니다. 원래 느낌과 방향을 유지하고, 공간의 높이와 너비, 유리 너머의 시야, 바닥의 촉감 중 글에 있는 것만 자연스러운 한국어 서술문으로 풀어 쓰세요. 요청이나 개선안, 숫자, 설명을 덧붙이지 마세요. 예시 문체는 '+
+      selected.building.examples.filter(([, , aiOnly])=>aiOnly).map(([,s])=>s).join(' ');
+    return (await local.prompt(rules+'\n원문\n'+input,{signal})).trim().slice(0,1000);
   } finally {local.destroy();}
 }
 suggest.addEventListener('click',async()=>{
-  const input=wish.value.trim();
-  if (!input) {aiInfo.textContent='먼저 바꾸고 싶은 점을 적어 주세요.';return;}
+  const input=description.value.trim();
+  if (!input || requestTone.test(input)) return;
   const request=++generation;
-  suggest.disabled=true;
-  aiInfo.textContent='문장을 해석하고 있습니다.';
-  proposal.value='';
-  addProposal.disabled=true;
+  suggest.hidden=true;
+  aiInfo.textContent='묘사를 다듬고 있습니다.';
   const generated=await browserProposal(input).catch(()=>'');
   if (request!==generation) return;
-  suggest.disabled=false;
-  for (const [candidate,source] of [[generated,'기기 내 언어 모델'],[input,'직접 입력'],[suggestions(input,selected.building.id),'한국어 건축 문장 모델']]) {
-    if (!candidate) continue;
-    proposal.value=candidate;
-    if (checkProposal()) {aiInfo.textContent=source+' · 아래 내용을 확인하고 수정할 수 있습니다.';return;}
+  if (!generated || requestTone.test(generated) || !interpret(generated,undefined,selected.building).inferred?.length) {
+    aiInfo.textContent='기기에서 다른 표현을 찾지 못했습니다. 공간의 특징을 조금 더 구체적으로 적어 보세요.';
+    return;
   }
-  proposal.value='';
-  aiInfo.textContent='의도를 구분하기 어렵습니다. 바닥이나 창처럼 바꿀 곳과 원하는 느낌을 함께 적어 주세요.';
+  description.value=generated;
+  previewDescription();
 });
 addProposal.addEventListener('click',()=>{
-  if (!checkProposal()) return;
-  const sentence=proposal.value.trim();
+  if (!previewDescription()) return;
+  const sentence=description.value.trim();
   if (session.observed.includes(sentence)) {
     element('ai-dialog').close();
     selectPhrase(sentence);
