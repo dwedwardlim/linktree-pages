@@ -62,7 +62,8 @@ const range = count => Array.from({ length: count }, (_, i) => i)
 const pick = items => items[Math.floor(Math.random() * items.length)]
 const pc = note => (note % 12 + 12) % 12
 const beatsToSteps = 4
-const barsPerRound = 4
+const minPhraseBars = 3
+const maxPhraseBars = 6
 const roundCount = 4
 const maxMeter = 7
 const listeningDelay = .13
@@ -99,7 +100,7 @@ function createPlayers(previous) {
     id, key, meter: signatures[id], progression: paths[id],
     bpm: pick(bands[id].filter(tempo => id !== 3 || tempo !== previous?.bpm)),
     chromatic: shuffle(range(12)), motif: pick([[0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 1, 2]]), plan: null,
-    listeningSpace: 1.7, lastAttack: -Infinity, chromaticIndex: 0,
+    chordIndex: 0, lastAttack: -Infinity, chromaticIndex: 0,
   }))
 }
 
@@ -218,10 +219,54 @@ function predicts(events,at,dt,length){
   return seen(1)&&seen(2)
 }
 function near(note,pitch){return pitch+12*Math.round((note-pitch)/12)}
-function planMeasure(p,history,round,bar){
-  return {meter:p.meter,bpm:p.bpm,steps:Array(p.meter*4),
-    chord:chord(p.key,round===3&&bar===3?0:p.progression[bar])}
+// A player listens on their own downbeat. Limit corrections so the groove
+// can move without snapping to a half-time or double-time interpretation.
+function planMeasure(player, history, at, speed, since) {
+  const beat = 60 / (player.bpm * speed)
+  if (player.bar > 0) {
+    const partner = [2, 3, 0, 1][player.id]
+    const heard = listen(history, player.id, at - listeningDelay,
+      Math.min(at - listeningDelay - since, beat * 10))
+    const pulse = estimatePulse(heard.filter(event => event.id === partner))
+    if (pulse && pulse.confidence > .48) {
+      const ratio = pulse.bpm / (player.bpm * speed)
+      if (ratio > .72 && ratio < 1.4) {
+        const adjustment = Math.max(-.045, Math.min(.045, (ratio - 1) * .24))
+        player.bpm = Math.max(74, Math.min(133, player.bpm * (1 + adjustment)))
+      }
+    }
+  }
+  const progression = player.progression
+  // A sustained bass change can redirect the piano before its next chord.
+  if (player.id === 1 && player.chordIndex > 0) {
+    const low = listen(history, player.id, at - listeningDelay, Math.min(beat, at - listeningDelay - since))
+      .find(e => e.id === 0 && e.held > .35 * beat && e.accent > .6)
+    if (low) {
+      const next = progression.indexOf(pc(low.pitches[0] - player.key))
+      if (next >= 0) player.chordIndex = next
+    }
+  }
+  const degree = progression[player.chordIndex % progression.length]
+  player.chordIndex++
+  return {meter: player.meter, bpm: player.bpm, steps: Array(player.meter * beatsToSteps),
+    chord: chord(player.key, degree)}
 }
+
+// Listen for the end of a shared phrase on the drummer's last beat.
+// A settled groove or a gap can lead to a count. A busy exchange can continue.
+function phraseComplete(history, bars, at, beat) {
+  if (bars < minPhraseBars) return false
+  if (bars >= maxPhraseBars) return true
+  const heard = listen(history, -1, at - listeningDelay, 3 * beat)
+  const kicks = heard.filter(e => e.kick)
+  const locked = kicks.filter(k => heard.some(e => e.id === 0 &&
+    Math.abs(k.at - e.at) < .14 * beat)).length
+  const replies = heard.filter(e => (e.id === 1 || e.id === 3) && e.age < beat).length
+  if (!replies && locked >= 1) return true
+  if (replies >= 3) return false
+  return Math.random() < .18 + .21 * (bars - minPhraseBars) + .15 * Math.min(2, locked)
+}
+
 function decideHit(p,plan,step,history,at,dt){
   const id=p.id,L=plan.steps.length,beat=dt*4
   const heard=listen(history,id,at-listeningDelay,dt*(2*L+2))
@@ -231,22 +276,28 @@ function decideHit(p,plan,step,history,at,dt){
   const busy=heard.filter(e=>e.age<beat && e.drum!=='H').length>=4
   const space=at-p.lastAttack>1.5*dt
   const h=harmony(heard,p.current??plan.chord,beat)
+  // Leave room after a flurry, then answer the opening in the other part.
+  const recent = partner.filter(e => e.age < beat && e.drum !== 'H')
+  const gap = !recent.length && partner.some(e => e.age >= beat && e.age < 2 * beat)
+  const answer = gap && space && !busy && step % 4 === 2
+  const leaveRoom = recent.length >= 2 && step % 4 !== 0
   let notes=[]
   if(id===2){
     const changed=p.current && h.confidence>.09 && h.best.label!==p.current.label
-    if(step===6 && p.bar>=2)notes=busy?[]:['H']
+    if (answer) notes = ['T']
+    else if(step===6 && p.bar>=2)notes=busy?[]:['H']
     else if(step===0 || expected || (step===6 && p.bar<2) ||
       (reply && space && !busy && partner[0].accent>.65))notes=['K','H']
     else if(step%8===4)notes=['S','H']
     else if(changed && !busy && space)notes=['T']
     else if(step%4===0 || (!busy && step%2===0))notes=['H']
   } else if(id===0){
-    if(step===0 || expected || (space && (reply || step%8===0))){
+    if(step===0 || expected || answer || (space && (reply || step%8===0))){
       const c=h.best
-      notes=[near(38,c.notes[0])]
+      notes=[near(38,c.notes[answer ? 2 : 0])]
     }
   } else if(id===1){
-    if(step===0 || (space && !expected && (step===Math.floor(L/2) || (reply&&!busy)))){
+    if(step===0 || answer || (space && !expected && !leaveRoom && (step===Math.floor(L/2) || (reply&&!busy)))){
       // Introduce a progression on beat one, revoice against the bass on later attacks.
       const c=step===0?plan.chord:h.best
       const low=heard.find(e=>e.id===0 && e.age<beat)
@@ -259,7 +310,8 @@ function decideHit(p,plan,step,history,at,dt){
       }).sort((a,b)=>a-b)
       if(notes.length)p.voicing=notes
     }
-  } else if(!expected && space && (reply || (!busy && (step%4===2 || step===0)))){
+  } else if(answer || (!expected && space && !leaveRoom && (reply || (!busy && (step%4===2 || step===0))))){
+    if (answer) p.motif = [...p.motif.slice(1), p.motif[0]]
     const pool=h.shared, last=p.lead??72
     const target=Math.max(67,Math.min(77,last))
     const preferred=h.best.notes[p.motif[Math.floor(step/4)%4]]
@@ -312,11 +364,12 @@ class Ensemble {
 
   advance(speed, muted) {
     const player = this.nextPlayer
-    if (!Number.isFinite(player.at)) {
+    if (player.at >= this.roundEnd - 1e-7) {
       const at = this.roundEnd
       if (this.round === roundCount - 1) {
         this.finished = true
-        return { kind: 'finish', at }
+        const lastHit = this.history.at(-1)
+        return { kind: 'finish', at: lastHit && lastHit.at >= this.begin ? lastHit.at : at }
       }
       const round = this.round++
       const { pulses } = hear(this.history, at - listeningDelay, this.begin)
@@ -335,18 +388,17 @@ class Ensemble {
     const { id, at } = player
     if (player.plan && player.step === player.plan.steps.length) {
       player.bar++
-      if (player.bar === barsPerRound) {
-        player.at = Infinity
-        if (!Number.isFinite(this.nextPlayer.at)) this.roundEnd = at
-        return { kind: 'idle', id, at }
-      }
       player.step = 0
       player.plan = null
     }
-    player.plan ??= planMeasure(player, this.history, this.round, player.bar, at)
+    player.plan ??= planMeasure(player, this.history, at, speed, this.begin)
     const { bar, plan } = player
     const step = player.step++
     const duration = 15 / (player.bpm * speed)
+    if (id === 2 && step === plan.steps.length - beatsToSteps &&
+        phraseComplete(this.history, bar + 1, at, duration * beatsToSteps)) {
+      this.roundEnd = at + duration * beatsToSteps
+    }
     const { notes, drumPitch } = decideHit(player, plan, step, this.history, at, duration)
     const accent = (.96+.08*Math.random())*(step===0?1.18:step%4===0?.81:step%2?.36:.49)
     if (notes.length && !muted[id]) {
@@ -426,7 +478,7 @@ function encodeMidi(events, origin, initialMutes, finish) {
 const midi = document.getElementById('midi')
 let takeEvents, takeStart, takeMutes
 function publishMidi() {
-  const file = encodeMidi(takeEvents,takeStart,takeMutes,end-1.4)
+  const file = encodeMidi(takeEvents,takeStart,takeMutes,end)
   if (midi.hasAttribute('href')) URL.revokeObjectURL(midi.href)
   midi.href = URL.createObjectURL(new Blob([file],{type:'audio/midi'}))
   midi.download = 'The-Rattles-'+Date.now()+'.mid'
@@ -485,7 +537,7 @@ const phaseNotes = [
   '네 연주자가 서로 다른 템포, 조성, 박자로 연주합니다.',
   '기타가 피아노의 화음에 답하고, 베이스와 드럼이 박을 찾아갑니다.',
   '피아노가 그루브에 맞춰 반주를 변주하고 네 악기가 한 번 더 서로 맞춥니다.',
-  '서로의 반복과 쉼을 들으며 네 악기가 마지막 네 마디를 연주합니다.',
+  '네 악기가 서로의 반복과 쉼을 들으며 마지막 프레이즈를 연주합니다.',
 ]
 const phases = Array.from($('phases').children)
 const phaseNote = $('phase-note')
@@ -548,11 +600,11 @@ function showEvent(event) {
     showMeter(track, event.plan.steps.length)
     track.cells.forEach(cell => { cell.removeAttribute('data-note'); cell.removeAttribute('data-light') })
     if (event.id === 3) {
-      measure.textContent = `${event.bar + 1}/${barsPerRound}마디 · ${event.plan.meter}/4`
+      measure.textContent = `${event.bar + 1}마디 · ${event.plan.meter}/4`
       tempo.textContent = `${Math.round(event.plan.bpm * speed)} BPM`
     }
   }
-  if(event.id===3 && event.harmony) measure.textContent=`${event.bar+1}/4마디 · ${event.plan.meter}/4 · 기타 추정 ${event.harmony}`
+  if(event.id===3 && event.harmony) measure.textContent=`${event.bar+1}마디 · ${event.plan.meter}/4 · 기타 추정 ${event.harmony}`
   track.cursor = track.cells[event.step]
   track.cursor.toggleAttribute('data-note', event.notes.length > 0)
   track.cursor.toggleAttribute('data-light', event.notes[0] === 'H')
@@ -658,9 +710,15 @@ function tick() {
   if (!running) return
   const time = ac.currentTime
   if (ensemble.nextTime < time) ensemble.delay(time + .025 - ensemble.nextTime)
-  while (ensemble.nextTime < time + .11) {
+  // Schedule the final beat together so trailing empty steps never hold up MIDI.
+  while (!ensemble.finished && (ensemble.nextTime < time + .11 ||
+      (ensemble.round === roundCount - 1 && Number.isFinite(ensemble.roundEnd)))) {
     const event = ensemble.advance(speed, muted)
-    if (event.kind === 'finish') { end = event.at + 1.4; break }
+    if (event.kind === 'finish') {
+      end = event.at
+      queue = queue.filter(item => item.at <= end)
+      break
+    }
     if (event.kind === 'countIn') {
       scheduleCountIn(event)
       continue
@@ -678,6 +736,9 @@ function tick() {
   if (time >= end) {
     running = false
     finished = true
+    tracks.forEach(clearCursor)
+    last.fill(-10)
+    draw(time)
     publishMidi()
     phaseNote.textContent = '합주를 마쳤습니다. MIDI를 다운로드할 수 있습니다.'
     state()
