@@ -11,7 +11,7 @@ function until(band, time, afterStep = () => {}) {
     moves.push(event);
     afterStep(event);
   }
-  assert.ok(Number.isFinite(band.nextTime));
+  assert.ok(Number.isFinite(band.nextTime) || band.finished);
   return moves;
 }
 
@@ -54,6 +54,13 @@ test('each take picks its own entrance, tempi and meters; the guitarist can join
   }
   assert.equal(firstIn.size, 3);
   assert.ok(tempi.size > 3);
+});
+
+test('the opening follows the three stick clicks without skipping another beat', () => {
+  const band = new LiveBand(seeded(91));
+  band.start(2);
+  assert.ok(Math.abs(band.downbeat - 2 - 3 * band.beatSeconds) < 1e-8);
+  assert.equal(band.nextTime, band.downbeat);
 });
 
 test('a fresh picking attack on the same pitch reaches the band as a new event', () => {
@@ -136,7 +143,7 @@ test('the three instruments explore and the guitar grounds two distinct backing 
   assert.equal(band.harmony, held);
 });
 
-test('the ver.4 phrasing progresses to variation and return without ending the live session', () => {
+test('the completed backing phrase repeats for eight bars and then ends', () => {
   const band = new LiveBand(seeded(789));
   band.start(0);
   phrase(band, band.downbeat + .1, [69,60,64,69], [.38,.38,.38,2.9]);
@@ -145,5 +152,15 @@ test('the ver.4 phrasing progresses to variation and return without ending the l
   assert.ok(events.some(e => e.round === 3 && e.notes.length));
   assert.ok(events.some(e => e.id === 0 && e.plan.source === 2));
   assert.ok(events.every(e => e.notes.every(n => typeof n === 'string' || Number.isFinite(n))));
-  assert.ok(Number.isFinite(band.nextTime));
+  const loopBars = events.filter(e => e.id === 2 && e.step === 0 && e.loopBar);
+  assert.deepEqual(loopBars.map(e => e.loopBar), [1,2,3,4,5,6,7,8]);
+  const starts = loopBars.filter(e => e.loopBar % 2 === 1).map(e => e.at);
+  const end = events.find(e => e.kind === 'finish');
+  assert.ok(end);
+  const span = starts[1] - starts[0];
+  const repeated = starts.map(start => events.filter(e => e.loopBar && e.at >= start && e.at - start < span - 1e-8)
+    .map(e => [e.id, (e.at - start).toFixed(6), e.notes, e.hold, e.accent]));
+  for (const cycle of repeated) assert.deepEqual(cycle, repeated[0]);
+  assert.ok(Math.abs(end.at - starts[0] - 4 * span) < 1e-8);
+  assert.equal(band.nextTime, Infinity);
 });

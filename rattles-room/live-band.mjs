@@ -15,6 +15,50 @@ function shuffle(values, random) {
   return values;
 }
 
+const phraseBars = 2;
+export const repeatBars = 8;
+
+class BackingLoop {
+  events = [];
+  cycle = 0;
+  index = 0;
+
+  constructor(start, { beat, meter }) {
+    this.start = start;
+    this.beat = beat;
+    this.meter = meter;
+    this.barSeconds = beat * meter;
+    this.phraseSeconds = this.barSeconds * phraseBars;
+  }
+
+  get captureEnd() { return this.start + this.phraseSeconds; }
+
+  record(event) {
+    this.events.push({ ...event, at: event.at - this.start,
+      plan: { ...event.plan, downbeat: event.plan.downbeat - this.start, barEnd: event.plan.barEnd - this.start } });
+  }
+
+  get nextTime() {
+    if (this.cycle === repeatBars / phraseBars) return this.playAt + repeatBars * this.barSeconds;
+    return this.playAt + this.cycle * this.phraseSeconds + this.events[this.index].at;
+  }
+
+  advance() {
+    const at = this.nextTime;
+    if (this.cycle === repeatBars / phraseBars) return { kind: 'finish', at, notes: [] };
+    const event = this.events[this.index++];
+    const cycle = this.cycle;
+    const offset = this.playAt + cycle * this.phraseSeconds;
+    const loopBar = 1 + cycle * phraseBars + Number(event.at >= this.barSeconds - 1e-8);
+    if (this.index === this.events.length) {
+      this.cycle++;
+      this.index = 0;
+    }
+    return { ...event, at, bar: `loop-${cycle}-${event.bar}`, loopBar,
+      plan: { ...event.plan, downbeat: event.plan.downbeat + offset, barEnd: event.plan.barEnd + offset } };
+  }
+}
+
 export class LiveBand {
   constructor(random = Math.random) {
     this.random = random;
@@ -25,6 +69,7 @@ export class LiveBand {
   harmony = null;
   section = 0;
   sectionBars = 0;
+  finished = false;
   heardThrough = -Infinity;
 
   start(at) {
@@ -40,7 +85,7 @@ export class LiveBand {
     const kit = this.players.find(player => player.id === 2);
     this.beatSeconds = 60 / kit.bpm;
     this.openingMeter = kit.meter;
-    this.downbeat = at + 4 * this.beatSeconds;
+    this.downbeat = at + 3 * this.beatSeconds;
     const spacing = .32 + this.random() * .36;
     this.players.forEach((player, index) => {
       const pickup = index === 0 ? 0 : (index + this.random() * .55) * spacing;
@@ -49,12 +94,23 @@ export class LiveBand {
   }
 
   get nextPlayer() {
-    return this.players.reduce((first, player) => first.at <= player.at ? first : player);
+    return this.players.reduce((first, player) => {
+      return player.at < first.at || (player.at === first.at && player.id === 2) ? player : first;
+    });
   }
 
-  get nextTime() { return this.nextPlayer.at; }
+  get nextTime() {
+    if (this.finished) return Infinity;
+    if (this.loop?.playAt != null) return this.loop.nextTime;
+    return Math.min(this.nextPlayer.at, this.loop?.captureEnd ?? Infinity);
+  }
 
   delay(seconds) {
+    if (this.loop?.playAt != null) {
+      this.loop.playAt += seconds;
+      return;
+    }
+    if (this.loop) this.loop.start += seconds;
     for (const player of this.players) {
       player.at += seconds;
       if (player.plan) {
@@ -83,8 +139,10 @@ export class LiveBand {
     this.guitarLevel = .82 * baseline + .18 * level;
     this.guitarAttack = { id: 3, at: note.start, hold: note.end - note.start,
       pitches: [note.midi], accent };
-    const index = this.history.findLastIndex(event => event.at <= note.start);
-    this.history.splice(index + 1, 0, this.guitarAttack);
+    if (this.loop?.playAt == null) {
+      const index = this.history.findLastIndex(event => event.at <= note.start);
+      this.history.splice(index + 1, 0, this.guitarAttack);
+    }
     return note;
   }
 
@@ -100,7 +158,10 @@ export class LiveBand {
   nextMeasure(player, at) {
     const heard = listen(this.history, player.id, at - listeningDelay, 24);
     hearSwing(player, heard, at);
-    const { meter, beat, source, transitional } = localClock(player, heard, at, 1);
+    const captureClock = player.id === 2 && this.loop;
+    const { meter, beat, source, transitional } = captureClock
+      ? { meter: captureClock.meter, beat: captureClock.beat, source: player.plan?.source, transitional: false }
+      : localClock(player, heard, at, 1);
     if (player.id === 2 && player.bar) this.updateSection(at, beat);
     const length = meter * 4;
     player.shuffle = player.swing >= (player.shuffle ? .42 : .56);
@@ -146,8 +207,17 @@ export class LiveBand {
   advance() {
     const player = this.nextPlayer;
     const { id, at, bar, step } = player;
+    if (this.loop && this.loop.playAt == null && at >= this.loop.captureEnd - 1e-8) {
+      this.loop.playAt = this.loop.captureEnd;
+    }
+    if (this.loop?.playAt != null) {
+      const event = this.loop.advance();
+      if (event.kind === 'finish') this.finished = true;
+      return event;
+    }
     if (step === 0) {
       player.plan = this.nextMeasure(player, at);
+      if (id === 2 && this.section === 3 && !this.loop) this.loop = new BackingLoop(at, player.plan);
       if (id === 2 && this.history[0]?.at < at - 25) {
         this.history = this.history.filter(event => event.at >= at - 25);
       }
@@ -216,7 +286,10 @@ export class LiveBand {
     } else {
       player.at = plan.downbeat + slotOffset(plan, player.step);
     }
-    return { id, at, bar, step, notes, duration, accent, gain, hold, plan, round: this.section,
-      chord: chordChange ? this.harmony : null, light: notes.length === 1 && isCymbal(notes[0]) };
+    const loopDownbeat = this.loop?.start === at && id === 2 && step === 0;
+    const event = { id, at, bar, step, notes, duration, accent, gain, hold, plan, round: this.section,
+      chord: chordChange || loopDownbeat ? this.harmony : null, light: notes.length === 1 && isCymbal(notes[0]) };
+    this.loop?.record(event);
+    return event;
   }
 }

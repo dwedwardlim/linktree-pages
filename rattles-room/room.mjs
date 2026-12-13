@@ -1,4 +1,4 @@
-import { LiveBand } from './live-band.mjs';
+import { LiveBand, repeatBars } from './live-band.mjs';
 import { createStage } from './stage.mjs';
 import { createScore } from './score.mjs';
 
@@ -13,6 +13,7 @@ const stage = createStage(document.querySelector('#stage'));
 const score = createScore(document.querySelector('#score'), document.querySelectorAll('#phases li'));
 const openingPrompt = '도입 · 소리 탐색 중. 지금 기타를 연주하세요.';
 const phaseNames = ['도입', '합류', '변주', '회귀'];
+const endingTail = .35;
 const startPrompt = '입력을 선택한 뒤 중앙 드럼을 눌러 합주를 시작하세요.';
 let assetsPromise;
 let room;
@@ -107,7 +108,8 @@ function makePlayers(context, bank, click, rideBuffers) {
   })));
   buffers[2].stick = click;
   const output = context.createDynamicsCompressor();
-  output.connect(context.destination);
+  const master = context.createGain();
+  output.connect(master).connect(context.destination);
   const channels = [-.18, .24, 0].map(pan => {
     const node = context.createStereoPanner();
     node.pan.value = pan;
@@ -118,7 +120,7 @@ function makePlayers(context, bank, click, rideBuffers) {
   const rideTakes = [0, 0, 0];
   const pianoTails = new WeakMap();
   let previousBass;
-  return (player, note, at, duration, accent = 1, noteHold) => {
+  function play(player, note, at, duration, accent = 1, noteHold) {
     const samples = buffers[player];
     const root = player === 2 ? note : Object.keys(samples).reduce((a, b) =>
       Math.abs(note - a) <= Math.abs(note - b) ? a : b);
@@ -150,7 +152,14 @@ function makePlayers(context, bank, click, rideBuffers) {
       volume.gain.setTargetAtTime(0, at + hold, release);
       source.stop(at + hold + .55);
     }
-  };
+  }
+
+  function fadeOut(at) {
+    master.gain.setValueAtTime(1, at);
+    master.gain.linearRampToValueAtTime(0, at + endingTail);
+  }
+
+  return { play, fadeOut };
 }
 
 function dispose(session) {
@@ -189,7 +198,14 @@ function updatePlayback(session) {
   if (band.nextTime < now) band.delay(now + .025 - band.nextTime);
   while (band.nextTime < now + .08) {
     const event = band.advance();
-    for (const note of event.notes) session.play(event.id, note, event.at, event.duration, event.accent * event.gain, event.hold);
+    if (event.kind === 'finish') {
+      session.player.fadeOut(event.at);
+      session.finishAt = event.at + endingTail;
+      break;
+    }
+    for (const note of event.notes) {
+      session.player.play(event.id, note, event.at, event.duration, event.accent * event.gain, event.hold);
+    }
     session.events.push(event);
   }
   while (session.events[0]?.at <= now) {
@@ -198,14 +214,19 @@ function updatePlayback(session) {
     if (event.notes.length && !event.light) stage.hit(event.id, event.at);
     if (event.id !== 2) continue;
     const bpm = Math.round(event.plan.bpm);
-    if (session.phase !== event.round || event.chord || session.bpm !== bpm) {
+    if (session.phase !== event.round || event.chord || session.bpm !== bpm || session.loopBar !== event.loopBar) {
       session.phase = event.round;
       session.bpm = bpm;
+      session.loopBar = event.loopBar;
       if (event.chord) chordReadout.textContent = event.chord.label;
       score.setPhase(event.round);
-      status.textContent = event.round === 0 ? openingPrompt
-        : `${phaseNames[event.round]} · ${chordReadout.textContent} · ${bpm} BPM`;
+      const phase = event.loopBar ? `루프 ${event.loopBar}/${repeatBars}마디` : phaseNames[event.round];
+      status.textContent = event.round === 0 ? openingPrompt : `${phase} · ${chordReadout.textContent} · ${bpm} BPM`;
     }
+  }
+  if (now >= session.finishAt) {
+    stop(`합주 완료 · 루프 ${repeatBars}마디`);
+    return;
   }
   stage.draw(now);
 }
@@ -217,7 +238,7 @@ async function start() {
   }
   const selected = input.value;
   const context = new AudioContext();
-  const session = { context, band: new LiveBand(), events: [] };
+  const session = { context, band: new LiveBand(), events: [], finishAt: Infinity };
   room = session;
   input.disabled = true;
   findDevices.disabled = true;
@@ -246,7 +267,7 @@ async function start() {
       context.audioWorklet.addModule(new URL('input-worklet.mjs', import.meta.url)),
     ]);
     if (room !== session) return;
-    session.play = makePlayers(context, bank, await context.decodeAudioData(stick), rideBuffers);
+    session.player = makePlayers(context, bank, await context.decodeAudioData(stick), rideBuffers);
     if (room !== session) return;
     session.worklet = new AudioWorkletNode(context, 'rattles-guitar-input');
     context.createMediaStreamSource(stream).connect(session.worklet).connect(context.destination);
@@ -266,7 +287,7 @@ async function start() {
     session.band.start(countIn);
     const { beatSeconds } = session.band;
     stage.countIn(countIn, beatSeconds);
-    for (let i = 0; i < 3; i++) session.play(2, 'stick', countIn + i * beatSeconds, 0);
+    for (let i = 0; i < 3; i++) session.player.play(2, 'stick', countIn + i * beatSeconds, 0);
     score.startOpening(session.band.downbeat, beatSeconds, session.band.openingMeter);
     status.textContent = `드럼 카운트인 · ${Math.round(60 / beatSeconds)} BPM`;
     session.timer = setInterval(() => updatePlayback(session), 25);
