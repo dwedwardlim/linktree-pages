@@ -72,9 +72,10 @@ const meters = [3, 4, 5, 6, 7]
 const tempoBands = [[80, 83, 86, 89], [93, 96, 99, 102], [107, 110, 113, 116], [120, 123, 126, 128]]
 const progressions = [[0, 5, 8, 7], [0, 3, 10, 5], [0, 8, 3, 7], [0, 7, 10, 8]]
 const chordTypes = {
-  0: [[0, 3, 7, 10], 'm7'], 3: [[0, 4, 7, 11], 'maj7'],
-  5: [[0, 3, 7, 10], 'm7'], 7: [[0, 4, 7, 10], '7'],
-  8: [[0, 4, 7, 11], 'maj7'], 10: [[0, 4, 7, 10], '7'],
+  0: [[0,3,7,10], 'm7', 'aeolian'], 1: [[0,4,7,11], 'maj7', 'lydian'],
+  2: [[0,3,6,10], 'm7♭5', 'locrian'], 3: [[0,4,7,11], 'maj7', 'ionian'],
+  5: [[0,3,7,10], 'm7', 'dorian'], 7: [[0,4,7,10], '7', 'phrygianDominant'],
+  8: [[0,4,7,11], 'maj7', 'lydian'], 10: [[0,4,7,10], '7', 'mixolydian']
 }
 
 function shuffle(items) {
@@ -97,15 +98,15 @@ function createPlayers() {
   return keys.map((key, id) => ({
     id, key, meter: signatures[id], progression: paths[id],
     bpm: pick(bands[id]),
-    motif: pick([[0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 1, 2]]), plan: null,
+    plan: null,
     lastAttack: -Infinity,
   }))
 }
 
 function chord(key, degree) {
   const root = pc(key + degree)
-  const [intervals, name] = chordTypes[degree]
-  return { notes: intervals.map(interval => pc(root + interval)), label: noteNames[root] + name }
+  const [intervals, name, mode] = chordTypes[degree]
+  return { notes: intervals.map(interval => pc(root + interval)), label: noteNames[root] + name, quality: name, mode }
 }
 
 // Recover a pulse from audible attacks even when a voice skips some beats.
@@ -123,7 +124,7 @@ function listen(history,id,now,window) {
   }
   return out
 }
-const vocabulary=range(12).flatMap(root=>[0,3,7].map(d=>chord(pc(root-d),d)))
+const vocabulary=range(12).flatMap(root=>[0,2,3,10].map(d=>chord(pc(root-d),d)))
 function harmony(heard,prior,beat){
   const weights=Array(12).fill(0),bass=weights.slice()
   for(const e of heard){
@@ -176,7 +177,6 @@ function decideHit(p,plan,step,history,at,dt){
   const partner=heard.filter(e=>e.id===[2,3,0,1][id])
   const space=at-p.lastAttack>1.5*dt
   const busy = heard.filter(e => e.age < beat && !isCymbal(e.drum)).length >= 4
-  const reply = partner.some(e => e.age < dt * 1.05 && e.at > p.lastAttack)
   const recent = partner.filter(e => e.age < beat && !isCymbal(e.drum))
   const gap = !recent.length && partner.some(e => e.age >= beat && e.age < 2 * beat)
   const answer = gap && space && !busy && step % 4 === 2
@@ -201,11 +201,9 @@ function decideHit(p,plan,step,history,at,dt){
     const first = step === plan.comp[0]
     const respond = answer && at >= (p.heldUntil ?? 0) && !plan.comp.some(slot => Math.abs(slot - step) <= 1)
     if (plan.round === opening ? planned : first || (planned && !leaveRoom) || respond) {
-      const c = plan.chord
       const low=heard.find(e=>e.id===0 && e.age<beat)
       const guitar=partner[0]?.age<beat?partner[0].pitches[0]:90
-      const useColor = plan.round === developing && step === plan.comp.at(-1)
-      const tones = useColor ? [...c.notes, pc(c.notes[0] + 2)] : c.notes
+      const tones = plan.colour.notes
       notes=tones.filter(n=>!low||n!==pc(low.pitches[0])).map((n,i)=>{
         const target=p.voicing?.[i]??(55+i*3)
         const midi=near(Math.max(53,Math.min(65,target)),n)
@@ -218,13 +216,10 @@ function decideHit(p,plan,step,history,at,dt){
       }
     }
   } else if (plan.seedSlots?.includes(step)) {
-    const pool=plan.chord.notes, last=p.lead??72
-    const target=Math.max(67,Math.min(77,last))
     const index = plan.seedSlots.indexOf(step)
-    const degree = p.motif[(index + p.bar + Math.floor(index / p.motif.length)) % p.motif.length]
-    const preferred = plan.chord.notes[degree]
-    const cost=n=>Math.abs(n-target)-(pc(n)===preferred?4:0)+(n===last&&!reply?3:0)
-    p.lead=pool.map(n=>near(target,n)).sort((a,b)=>cost(a)-cost(b))[0]
+    const motion = plan.contour[index % plan.contour.length]
+    const scale = melodyScale(plan.chord, heard, beat)
+    p.lead = scaleMove(scale, p.lead, motion)
     notes=[p.lead]
   }
   if(notes.length){
@@ -296,36 +291,114 @@ function learnComp(heard, key, meter, beat, downbeat) {
   const half = Math.floor(meter / 2) * beatsToSteps
   const quietest = options => options.reduce((a, b) => occupied(a) <= occupied(b) ? a : b)
   const slots = [quietest([2, 0, 3]), quietest([half + 2, half, half + 3])]
-  const alternatives = [8, 5, 3, 10, 7]
+  const alternatives = [8, 5, 3, 10, 7, 1, 2]
   const voices = heard.filter(event => event.id === 0 || event.id === 3)
   const support = degree => {
     const tones = chord(key, degree).notes
     return voices.reduce((total, event) => total + event.pitches.filter(note => tones.includes(pc(note))).length * event.accent, 0)
   }
-  return { slots, degrees: [0, alternatives.reduce((a, b) => support(a) >= support(b) ? a : b)], index: 0 }
+  const answer = alternatives.reduce((a,b) => support(a) >= support(b) ? a : b)
+  // Keep the first answer grounded in what was played, then allow a
+  // predominant–dominant turnaround or a move to the relative major.
+  const endings = [[2,7], [5,10], [1,7], [10,3], [0,answer]]
+    .filter(([degree]) => degree !== answer)
+  const ending = endings.map(pair => ({pair, weight: support(pair[0]) + support(pair[1]) + Math.random()*3}))
+    .sort((a,b) => b.weight-a.weight)[0].pair
+  return { slots, degrees:[0, answer, ...ending] }
+}
+
+// Each chord specifies a scale family. Choose its colour from what has
+// actually sounded, without looking at the pianist's private chord plan.
+const modes = {
+  aeolian: [0,2,3,5,7,8,10], dorian: [0,2,3,5,7,9,10],
+  ionian: [0,2,4,5,7,9,11], lydian: [0,2,4,6,7,9,11],
+  mixolydian: [0,2,4,5,7,9,10], phrygianDominant: [0,1,4,5,7,8,10],
+  locrian: [0,1,3,5,6,8,10]
+}
+function melodyScale(c, heard, beat) {
+  const root = c.notes[0]
+  const choices = {
+    m7: ['dorian','aeolian'], maj7: ['ionian','lydian'],
+    '7': ['mixolydian','phrygianDominant'], 'm7♭5': ['locrian']
+  }[c.quality]
+  const score = name => {
+    let sum = name === c.mode ? .23 : 0
+    for (const e of heard) {
+      if (e.age > 2 * beat || e.id === 2) continue
+      for (const note of e.pitches) {
+        if (modes[name].includes(pc(note - root))) sum += e.accent / (1 + e.age / beat)
+      }
+    }
+    return sum
+  }
+  const mode = choices.reduce((a,b) => score(a) >= score(b) ? a : b)
+  return modes[mode].map(n => pc(n + root))
+}
+
+// Keep the contour in scale steps, not arpeggio indices. Reverse at the
+// edge of the guitar register rather than clamping repeated high notes.
+function scaleMove(scale, last, motion) {
+  const line = range(22).map(i => 62+i).filter(n => scale.includes(pc(n)))
+  if (last == null) return pick(line.filter(n => n >= 68 && n <= 76))
+  const walk = sign => line.filter(n => sign * (n - last) > 0)
+    .sort((a,b) => Math.abs(a-last) - Math.abs(b-last))
+  const direction = Math.sign(motion) || 1
+  const next = walk(direction)
+  return next[Math.abs(motion)-1] ?? next[0] ?? walk(-direction)[0]
 }
 
 function fitLoopNote(player, plan, motifSlot, history, at, duration) {
   const { source, index } = plan.motif[motifSlot]
-
   const beat = duration * beatsToSteps
   const heard = listen(history, player.id, at - listeningDelay, 2.2 * beat)
-  const piano = heard.find(event => event.id === 1 && event.at >= plan.downbeat && event.pitches.length >= 2)
-  const bass = heard.find(e => e.id === 0 && e.accent > 1.06 && e.age < beat * 2)
-  const tones = piano && motifSlot > 0 ? [...new Set(piano.pitches.map(pc))] :
-    bass && !player.free && !plan.chord.notes.includes(pc(bass.pitches[0]))
-      ? chord(pc(bass.pitches[0]), 0).notes : plan.chord.notes
+  const piano = heard.find(e => e.id === 1 && e.at >= plan.downbeat - .04 && e.pitches.length >= 3)
+  const bass = heard.find(e => e.id === 0 && e.accent > 1.06 && e.age < 2 * beat)
+  let c = plan.chord
+  if (piano) c = voicingChord(piano, c)
+  else if (bass && !player.free && !c.notes.includes(pc(bass.pitches[0]))) c = chord(pc(bass.pitches[0]), 0)
+  const tones = melodyScale(c, heard, beat)
+  const previous = plan.motif[motifSlot-1]?.source
+  const delta = source - (previous ?? player.lead)
+  const motion = Math.sign(delta) * (Math.abs(delta) >= 3 ? 2 : 1)
+  const step = scaleMove(tones, player.lead, motion)
   const remembered = player.loopNotes?.[index] ?? source
-  const previousSource = plan.motif[motifSlot - 1]?.source
-  const direction = previousSource == null ? 0 : Math.sign(source - previousSource)
-  const cost = note => Math.abs(note - source) + .28 * Math.abs(note - remembered)
-    + (direction && player.lead != null && Math.sign(note - player.lead) === -direction ? .8 : 0)
-  const candidates = tones.map(pitch => near(source, pitch))
-  const note = tones.includes(pc(source)) ? source : candidates.reduce((a, b) => cost(a) <= cost(b) ? a : b)
+  const cost = n => Math.abs(n-source) * (plan.reprise ? 1.7 : .85) +
+    .3 * Math.abs(n-remembered) + Math.abs(n-step) * (previous == null ? .45 : 1.2) +
+    (n === player.lead ? 3 : 0)
+  const candidates = range(22).map(i => i + 62).filter(n => tones.includes(pc(n)))
+  const note = candidates.reduce((a,b) => cost(a) <= cost(b) ? a : b)
   player.loopNotes ??= []
   player.loopNotes[index] = note
-  player.current = plan.chord
+  player.current = c
   return { note, tones }
+}
+
+// Keep the chord shell for inference. Voice the colour separately so
+// extended chords do not win the harmony score merely by having more notes.
+function pianoColour(c, heard, beat, prior) {
+  const root = c.notes[0]
+  const options = {
+    m7: [['m9',2],['m11',5],['m7',null]],
+    maj7: [['maj9',2],['maj7(♯11)',6],['maj7',null]],
+    '7': [['9',2],['13',9],['7(♭9)',1]],
+    'm7♭5': [['m7♭5',null],['m7♭5(11)',5]]
+  }[c.quality]
+  const melody = heard.filter(e => e.id === 3 && e.age < 2 * beat)
+  const rank = ([name, interval]) => {
+    let weight = Math.random() * .7 - (prior === name ? .65 : 0)
+    if (interval == null) return weight - .32
+    const pitch = pc(root + interval)
+    for (const e of melody) {
+      const d = pc(e.pitches[0] - pitch)
+      if (d === 0) weight += e.accent
+      if (d === 1 || d === 11) weight -= .65 * e.accent
+    }
+    return weight
+  }
+  const [name, interval] = options.map(option => ({option, score:rank(option)}))
+    .sort((a,b) => b.score-a.score)[0].option
+  const notes = interval == null ? c.notes : [...c.notes, pc(root + interval)]
+  return { name, label:noteNames[root]+name, notes }
 }
 
 function planBassRiff(player, plan) {
@@ -357,12 +430,27 @@ function planBassRiff(player, plan) {
   const [root, third, fifth, seventh] = plan.chord.notes
   const lowRoot = near(36, root)
   const intervals = [0, pc(third - root), pc(fifth - root), pc(seventh - root) - 12, 12]
+  // Answer a low attack in the upper octave. Leave the downbeat and
+  // drum accents low, and keep high notes separated by a lower hit.
+  const candidates = slots.filter((slot,i) => i && slot % 4 !== 0 && !shared.includes(slot))
+  const lifts = new Set()
+  if (candidates.length && (plan.round === developing || Math.random() < .78)) {
+    const first = pick(candidates)
+    lifts.add(first)
+    const later = candidates.filter(slot => Math.abs(slots.indexOf(slot)-slots.indexOf(first)) > 1)
+    if (later.length && plan.round === developing && Math.random() < .58) lifts.add(pick(later))
+  }
   const riff = []
   slots.forEach((slot, i) => {
     let degree = i === 0 ? degrees[0] : degrees[1 + (i - 1) % 3]
     if (i === slots.length - 1 && plan.round === developing && player.bar % 2 === 1) degree = degree === 1 ? 2 : 1
     if (shared.includes(slot)) degree = slot === 0 ? 0 : 2
-    riff[slot] = { note: lowRoot + intervals[degree], sixteenth: slots[i + 1] === slot + 1 }
+    const previous = riff[slots[i-1]]?.note
+    let note = lowRoot + intervals[degree]
+    if (lifts.has(slot)) {
+      note = previous <= 42 ? previous + 12 : lowRoot + 12
+    } else if (previous >= lowRoot + 12 && degree === 4) note = lowRoot
+    riff[slot] = { note, sixteenth: slots[i + 1] === slot + 1 }
   })
   return riff
 }
@@ -529,7 +617,8 @@ function drumPattern(heard, meter, beat, at) {
 function voicingChord(event, prior) {
   const tones = new Set(event.pitches.map(pc))
   const score = c => c.notes.filter(n => tones.has(n)).length +
-    (tones.has(c.notes[0]) ? .22 : 0) + (c.label === prior.label ? .12 : 0)
+    (tones.has(c.notes[0]) ? .22 : 0) + (c.label === prior.label ? .12 : 0) +
+    (tones.has(c.notes[1]) && tones.has(c.notes[3]) ? .32 : 0)
   return vocabulary.reduce((a,b) => score(a) >= score(b) ? a : b)
 }
 
@@ -538,31 +627,43 @@ function localChord(p, heard, at, beat, meter, round) {
   if (p.id === 2) return last
   if (p.free) return chord(p.key, p.bar ? pick(p.progression) : 0)
   if (p.id === 1) {
-    // The pianist builds a two-bar answer around sustained bass and melody
+    // The pianist builds a four-bar answer around sustained bass and melody
     // notes. Reconsider it when starting a phrase, not on every sixteenth.
     if (!p.comp || p.comp.round !== round || p.comp.meter !== meter || p.comp.index >= 4) {
       const support = harmony(heard, last, beat)
       const root = heard.find(e => e.id === 0 && e.accent > 1.06 && e.age < (meter + .5) * beat)
-      if (p.tonic == null || round === developing && p.comp?.round !== round) {
+      if (p.tonic == null || (round === developing && p.comp?.round !== round && support.confidence > .32)) {
         p.tonic = root ? pc(root.pitches[0]) : support.best.notes[0]
       }
-      const phase = (p.comp?.index ?? 0) % 2
       const phrase = heard.filter(e => e.age <= 2.25 * meter * beat)
-      p.comp = { ...learnComp(phrase, p.tonic, meter, beat, at), meter, round, index: phase }
+      p.comp = { ...learnComp(phrase, p.tonic, meter, beat, at), meter, round, index: 0 }
     }
-    const index = p.comp.index++ % 2
+    const index = p.comp.index++ % p.comp.degrees.length
     return chord(p.tonic, p.comp.degrees[index])
   }
-  // Bass and guitar independently predict a recurring piano voicing. A
-  // first encounter has only the last heard chord to go on.
+  // Remember accented minor voicings as possible tonal centres. After
+  // a turnaround, return to the remembered tonic instead of copying the
+  // passing chord that happened to fall two bars back.
   const span = beat * meter
-  const piano = heard.filter(e => e.id === 1 && e.pitches.length >= 3 && e.age < 2.45 * span)
-  const recurring = piano.filter(e => {
-    const offset = e.at - (at - 2 * span)
-    return offset > -.075 * beat && offset < .78 * span
+  const piano = heard.filter(e => e.id === 1 && e.pitches.length >= 3 && e.age < 4.4 * span)
+  const bar = n => piano.filter(e => {
+    const offset = e.at - (at - n * span)
+    return offset > -.075 * beat && offset < .94 * span
   })
-  const cue = recurring.length ? { pitches: recurring.flatMap(e => e.pitches) } : piano[0]
-  if (cue) return voicingChord(cue, last)
+  const observed = events => voicingChord({ pitches: events.flatMap(e => e.pitches) }, last)
+  const recurring = bar(2)
+  const previous = bar(1)
+  if (recurring.some(e => e.accent > 1.06) || (previous.length && !previous.some(e => e.accent > 1.06))) {
+    for (const n of [2, 4, 3, 1]) {
+      const phrase = bar(n)
+      if (!phrase.some(e => e.accent > 1.06)) continue
+      const candidate = observed(phrase)
+      if (candidate.quality === 'm7') return candidate
+    }
+  }
+  if (recurring.length) return observed(recurring)
+  if (previous.length) return observed(previous)
+  if (piano.length && piano[0].age < 1.5 * span) return voicingChord(piano[0], last)
   const inferred = harmony(heard, last, beat)
   if (p.id === 3) return inferred.best
   const proposal = chord(p.key, p.progression[p.bar % p.progression.length])
@@ -662,19 +763,14 @@ class Ensemble {
     const beatSeconds = 60 / (this.pulseBpm * speed)
     this.countIn = { kind: 'countIn', at, beatSeconds }
     this.songStart = at + 4 * beatSeconds
-    // The stick count stays fixed. Any instrument can take the first pickup.
-    const order = shuffle(this.players)
-    const spacing = (.32 + Math.random() * .36) * Math.min(1, this.meter / 4)
-    order.forEach((p, i) => {
-      p.entry = i === 0 ? 0 : (i + Math.random() * .55) * spacing
-      p.free = true
-    })
+    // Only the first attack is shared. Local clocks take over immediately.
     this.players[0].feelTarget = 0
     this.players[0].feelBars = 0
     for (const player of this.players) {
       player.swing = 0
       player.shuffle = false
-      player.at = this.songStart + player.entry * beatSeconds
+      player.free = true
+      player.at = this.songStart
       player.bar = 0
       player.step = 0
       player.plan = null
@@ -778,6 +874,8 @@ class Ensemble {
       plan.kicks = player.free ? openingAccents(length) : drumPattern(heard, meter, beat, at)
     }
     if (player.id === 1) {
+      plan.colour = pianoColour(plan.chord, heard, beat, player.lastColour)
+      player.lastColour = plan.colour.name
       const comp = player.free ? openingComp(player, length) : player.comp.slots
       const together = player.bar === 0 || (!player.free && player.comp.index % 2 === 1)
       plan.comp = together ? [0, ...comp.slice(1)] : comp
@@ -786,8 +884,12 @@ class Ensemble {
       plan.kicks = player.free ? openingAccents(length) : heardAccents(heard, 2, meter, beat, at)
       plan.bassRiff = planBassRiff(player, plan)
     } else if (player.id === 3) {
-      if (player.bar < guitarPhraseBars) plan.seedSlots = openingGuitarSlots(length)
-      else {
+      if (player.bar < guitarPhraseBars) {
+        plan.seedSlots = openingGuitarSlots(length)
+        const sign = pick([-1,1])
+        plan.contour = pick([[1,1,1,-1,2,-1,-1], [1,-1,-1,-1,1,1,2], [1,2,-1,-1,1,1,1,-2]])
+          .map(n => n * sign)
+      } else {
         if (this.section === returning && !this.returnPlanned) {
           this.guitarLoopBar = 0
           this.returnPlanned = true
@@ -930,7 +1032,7 @@ class Ensemble {
       player.bar++
     } else player.at = plan.downbeat + slotOffset(plan, step + 1)
     return { kind: 'step', id, at, round: plan.round, bar, step, accent, notes, drumPitch, duration, hold, plan,
-      harmony: player.current?.label ?? plan.chord.label,
+      harmony: plan.colour?.label ?? player.current?.label ?? plan.chord.label,
       loopIndex: motifEntry?.index ?? null, loopTones,
       motifIndex: plan.reprise ? motifEntry?.index ?? null : null,
       motifSource: motifEntry?.source ?? null }
@@ -1121,7 +1223,7 @@ function play(i,n,t,step,dt,accent,noteHold){
  src.onended=()=>{src.disconnect();g.disconnect()}
 }
 const phaseNotes = [
-  '네 악기가 서로 다른 시점과 박자로 들어와 점차 한 리듬에 모입니다.',
+  '네 악기가 동시에 출발해 각자의 박자로 연주하다가 한 리듬에 모입니다.',
   '피아노 반주가 반복되기 시작하고 기타의 선율이 화음에 맞춰 바뀝니다.',
   '반복되는 리듬 위에서 피아노는 화음을 채우고 기타는 선율을 변주합니다.',
   '처음 기타 동기가 돌아오고 밴드가 종지로 향합니다.',
