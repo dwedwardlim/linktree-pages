@@ -241,6 +241,7 @@ export function phraseComplete(heard, bars, beat) {
 // accent suggests the bar length. Test several groupings against the attacks
 // inside it, retaining a previous reading when the evidence is ambiguous.
 const timeVoices = [2, 0, 3, 1]
+const minPulseBpm = 68, maxPulseBpm = 148
 const pocket = [.012, .023, 0, .017]
 function readPulse(events, id, prior, speed) {
   const voice = events.filter(e => e.id === id)
@@ -254,7 +255,7 @@ function readPulse(events, id, prior, speed) {
   let best
   for (const meter of meters) {
     const beat = span / meter
-    if (beat * speed < 60 / 148 || beat * speed > 60 / 68) continue
+    if (beat * speed < 60 / maxPulseBpm || beat * speed > 60 / minPulseBpm) continue
     let score = -.6 * Math.abs(Math.log(beat / prior))
     for (const e of sample) {
       const phase = (e.at - marks[0].at) / beat
@@ -293,7 +294,7 @@ export function localClock(p, heard, at, speed) {
     const phase = target + Math.round((at - target) / lead.span) * lead.span
     const error = phase - at
     meter = lead.meter
-    p.bpm = clamp(60 / (lead.beat * (p.plan?.speed ?? speed)), 72, 138)
+    p.bpm = clamp(60 / (lead.beat * (p.plan?.speed ?? speed)), minPulseBpm, maxPulseBpm)
     let span = cycle + error
     if (span < cycle * .60) span += cycle
     const transitional = Math.abs(error) > .15 * lead.beat

@@ -79,6 +79,20 @@ test('the kit only follows a guitar pulse after consistent accent and beat evide
   assert.notEqual(localClock(kit(), regular.slice(0, 4), at, 1).source, 3);
 });
 
+test('the kit keeps the guitar tempo after the groove falls silent near the tempo limits', () => {
+  for (const bpm of [69, 145]) {
+    const beat = 60 / bpm;
+    const at = 19.25 * beat;
+    const heard = Array.from({length: 20}, (_, index) => ({
+      id: 3, at: index * beat, age: at - index * beat, accent: index % 5 === 0 ? 1.18 : .81,
+    })).reverse();
+    const kit = { id: 2, meter: 4, bpm: 96, bar: 4, free: false, plan: { beat: .625, speed: 1 } };
+    assert.equal(localClock(kit, heard, at, 1).source, 3);
+    const silence = localClock(kit, [], at + 12, 1);
+    assert.ok(Math.abs(60 / silence.beat - bpm) < .001);
+  }
+});
+
 test('a repeated live 5/4 guitar groove can move the drummer to the new tempo and meter', () => {
   const band = new LiveBand(seeded(456));
   band.start(0);
