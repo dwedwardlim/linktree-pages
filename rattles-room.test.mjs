@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { detectPitch } from './rattles-room/pitch.mjs';
-import { Melody, chooseChord, accompanimentAt } from './rattles-room/music.mjs';
+import { Melody, chooseChord } from './rattles-room/music.mjs';
 
 const rate = 12000;
 const guitarTone = frequency => Float32Array.from({ length: 1024 }, (_, i) => {
@@ -52,17 +52,4 @@ test('does not change harmony once the last phrase has already been heard', () =
   const settled = chooseChord(notes, 3.67, .625, 0, first, 2.42);
   assert.equal(settled.label, 'Cmaj7');
   assert.equal(chooseChord(notes, 4.92, .625, 0, settled, 3.67), settled);
-});
-
-test('drums start alone and piano and bass follow the same chosen harmony', () => {
-  const opening = accompanimentAt(0, null);
-  assert.ok(opening.drums.length);
-  assert.deepEqual(opening.piano, []);
-  assert.equal(opening.bass, null);
-  const chord = chordAt(phrase, 1.2);
-  const together = accompanimentAt(8, chord);
-  assert.equal(together.bass % 12, chord.root);
-  assert.ok(together.piano.length >= 3);
-  assert.ok(together.piano.every(note => chord.notes.includes(note % 12)));
-  assert.deepEqual(together.drums, opening.drums);
 });

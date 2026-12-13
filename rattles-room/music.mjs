@@ -78,15 +78,3 @@ export function chooseChord(notes, at, beat, downbeat, previous = null, heardThr
   }
   return best;
 }
-
-export function accompanimentAt(step, chord) {
-  const drums = step % 2 === 0 ? ['H'] : [];
-  if (step === 0 || step === 8 || step === 14) drums.push('K');
-  if (step === 4 || step === 12) drums.push('S');
-
-  const bass = chord && (step === 0 || step === 6 || step === 8 || step === 14)
-    ? 36 + (step === 6 || step === 14 ? chord.notes[2] : chord.root) : null;
-  const piano = chord && (step === 0 || step === 8 || step === 11)
-    ? chord.notes.map((note, i) => (i === 0 ? 48 : 60) + note).sort((a, b) => a - b) : [];
-  return { drums, piano, bass };
-}

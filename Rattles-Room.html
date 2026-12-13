@@ -5,59 +5,95 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rattles 합주실</title>
 <style>
-  * { box-sizing: border-box }
-  body { margin: 0; background: #fff; color: #22201d; font: 16px/1.5 system-ui, sans-serif }
-  main { width: min(100%, 760px); padding: clamp(16px, 4vw, 32px); margin: 0 auto }
-  a { color: inherit; text-underline-offset: .2em }
-  h1 { font-size: clamp(1.8rem, 5vw, 2.75rem); margin: .45em 0 0; letter-spacing: -.055em }
-  p { margin: .4em 0 }
-  header > p, .hint { color: #585550 }
-  canvas { width: 100%; height: auto; display: block; margin: 4px auto; max-height: 38svh; object-fit: contain }
-  .controls { border-top: 1px solid #dedede; padding-top: 16px }
-  label { display: block; font-size: .875rem; font-weight: 650; margin-bottom: 5px }
-  .input-row { display: flex; flex-wrap: wrap; gap: 8px }
-  button, select { min-height: 44px; border-radius: 7px; padding: 7px 12px; font: inherit }
-  select { color: inherit; background: #fff; border: 1px solid #68645f; flex: 1; min-width: 0 }
-  button { color: #fff; border: 1px solid #22201d; background: #22201d; cursor: pointer }
-  button:hover { background: #42403d }
-  #devices { color: #22201d; background: #fff; font-size: .875rem }
-  #devices:disabled { opacity: .5; cursor: default }
-  :focus-visible { outline: 2px solid #22201d; outline-offset: 3px }
-  .readout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; margin-top: 12px }
-  #status { min-height: 3em; margin-top: 0 }
-  .harmony { text-align: right; white-space: nowrap; font-size: .85rem }
-  #chord { display: block; font-size: 1.3rem; font-weight: 700; line-height: 1.2 }
-  .signal { display: flex; align-items: center; gap: 8px; font-size: .875rem }
-  meter { width: min(42vw, 180px); height: 14px }
-  .hint { font-size: .875rem }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#fff;color:#22201d;font:14px/1.4 system-ui,sans-serif}
+  main{width:min(100%,1100px,max(640px,calc(177.68svh - 320px)))}
+  .stage{position:relative}
+  canvas{display:block;width:100%;height:auto}
+  #go{position:absolute;left:44.1%;top:46%;width:16.3%;height:29.3%;display:grid;place-items:center;border:0;padding:0;border-radius:50%;background:transparent;cursor:pointer;touch-action:manipulation}
+  #go:focus-visible{outline:3px solid #202020}
+  #go:active{background:#0001}
+  #go[data-error]{outline:3px solid #b23}
+  .session{--label-width:1.45rem;--score-gap:clamp(2px,.6vw,5px);margin:0 auto;padding:10px clamp(12px,3vw,24px) 14px;max-width:940px;border-top:1px solid #dedede}
+  #phases{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(3px,1vw,10px);margin:0 0 8px calc(var(--label-width) + var(--score-gap));padding:0}
+  #phases li{position:relative;height:5px;border-radius:3px;background:#eeeeee}
+  #phases [data-passed]{background:#bfbfbf}
+  #phases [aria-current]{background:#202020}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #score{display:grid;gap:3px}
+  .track{display:grid;grid-template-columns:var(--label-width) repeat(var(--steps,16),minmax(0,1fr));gap:var(--score-gap);align-items:center;--voice:#202020}
+  .track[data-lane="0"]{--voice:#969696}
+  .track[data-lane="1"]{--voice:#484848}
+  .track[data-lane="2"]{--voice:#202020}
+  .track[data-lane="3"]{--voice:#707070}
+  .track-label{color:#262626;font-size:.6875rem;font-weight:700;line-height:1;letter-spacing:.02em}
+  .track[data-muted]{opacity:.45}
+  .step{height:7px;border-radius:2px;background:#e8e8e8}
+  .step:nth-child(4n + 2){box-shadow:-1px 0 #a3a3a3}
+  .step[data-note]{background:var(--voice);opacity:.82}
+  .step[data-light]{opacity:.36}
+  .step[data-current]:not([data-note]){background:#d0d0d0}
+  .step[data-note][data-current]{opacity:1;outline:2px solid var(--voice);outline-offset:1px}
+  .room-controls{margin-top:14px;padding-top:10px;border-top:1px solid #dedede}
+  .input-row,.room-info,.room-foot,.signal{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+  .room-controls label{font-size:.8125rem;font-weight:650}
+  .input-row select,.input-row button{min-height:44px;border:1px solid #68645f;border-radius:6px;background:#fff;color:inherit;font:inherit;padding:6px 10px}
+  .input-row select{flex:1 1 10rem;min-width:0;max-width:100%}
+  .input-row button{cursor:pointer}
+  .input-row button:disabled{opacity:.5;cursor:default}
+  #transport{color:#fff;background:#202020;border-color:#202020}
+  .room-controls :is(button,select,a):focus-visible{outline:2px solid #202020;outline-offset:3px}
+  .hint,.room-foot{color:#585550;font-size:.8125rem}
+  .hint{margin:.4em 0 .65em}
+  .room-info,.room-foot{justify-content:space-between}
+  #status{flex:1;min-width:12em;margin:0}
+  .harmony{white-space:nowrap}
+  .room-foot{margin-top:6px}
+  .room-foot a{color:inherit;text-underline-offset:.2em}
+  meter{width:min(33vw,130px);height:12px}
+  meter::-webkit-meter-optimum-value{background:#484848}
+  meter::-moz-meter-bar{background:#484848}
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <a href="./">← 링크트리</a>
-    <h1>Rattles 합주실</h1>
-    <p>기타로 멜로디를 연주하면 피아노와 베이스가 반주합니다.</p>
-  </header>
-  <canvas id="stage" width="1250" height="815" role="img" aria-label="Rattles의 베이스, 피아노, 드럼 연주자"></canvas>
-  <section class="controls" aria-label="합주 설정">
-    <label for="input">기타 입력</label>
-    <div class="input-row">
-      <select id="input" aria-describedby="monitoring"><option value="">시스템 기본 입력</option></select>
-      <button id="devices" type="button">장치 찾기</button>
-      <button id="transport" type="button">합주 시작</button>
+  <h1 class="sr-only">Rattles 합주실</h1>
+  <div class="stage">
+    <canvas id="stage" width="1672" height="941" role="img" aria-label="Rattles 해골 밴드"></canvas>
+    <button id="go" type="button" aria-label="합주 시작"></button>
+  </div>
+  <section class="session" aria-label="합주 진행">
+    <ol id="phases">
+      <li aria-current="step"><span class="sr-only">도입</span></li>
+      <li><span class="sr-only">합류</span></li>
+      <li><span class="sr-only">변주</span></li>
+      <li><span class="sr-only">회귀</span></li>
+    </ol>
+    <div id="score" aria-hidden="true"></div>
+    <div class="room-controls" aria-label="합주 설정">
+      <label for="input">기타 입력</label>
+      <div class="input-row">
+        <select id="input" aria-describedby="monitoring"><option value="">시스템 기본 입력</option></select>
+        <button id="devices" type="button">장치 찾기</button>
+        <button id="transport" type="button">합주 시작</button>
+      </div>
+      <p id="monitoring" class="hint">기타 소리는 오디오 인터페이스에서 모니터링하세요.</p>
+      <div class="room-info">
+        <p id="status" role="status">입력을 선택한 뒤 중앙 드럼을 눌러 합주를 시작하세요.</p>
+        <span class="harmony">현재 화음 <strong id="chord">–</strong></span>
+      </div>
+      <div class="room-foot">
+        <div class="signal"><label for="signal">입력 레벨</label><meter id="signal" min="0" max="1" value="0"></meter></div>
+        <a href="./">← 링크트리</a>
+      </div>
     </div>
-    <p id="monitoring" class="hint">오디오 인터페이스를 연결하고 기타 소리는 인터페이스에서 모니터링하세요.</p>
-    <div class="readout">
-      <p id="status" role="status">입력을 선택한 뒤 합주를 시작하세요.</p>
-      <div class="harmony">현재 화음 <span id="chord">–</span></div>
-    </div>
-    <div class="signal"><label for="signal">입력 레벨</label><meter id="signal" min="0" max="1" value="0"></meter></div>
   </section>
 </main>
 <!-- Original Rattles sample credits: N. Brosowsky, tonejs-instruments (CC BY 3.0).
      Acoustic kit via Tonejs/audio from cwilso/web-audio-samples.
-     Drumstick Hit.wav, BlueCircleSounds (CC0), Freesound 523944. -->
+     Drumstick Hit.wav, BlueCircleSounds (CC0), Freesound 523944.
+     Ride: Virtuosity Drums, Austin McMahon, Versilian Studios & Karoryfer Samples (CC0).
+     https://github.com/sfzinstruments/virtuosity_drums/tree/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride -->
 <script type="module" src="rattles-room/room.mjs"></script>
 </body>
 </html>
