@@ -278,7 +278,9 @@ export function localClock(p, heard, at, speed) {
     readPulse(heard, id, p.observed?.[id] ?? prior, p.plan?.speed ?? speed)).filter(Boolean)
   p.observed ??= {}
   for (const v of pulses) p.observed[v.id] = v.beat
-  const lead = pulses.find(v => timeVoices.indexOf(v.id) < rank &&
+  // A live guitarist can establish a new pulse when repeated accents agree with the beats between them.
+  const guitar = p.id === 2 && pulses.find(v => v.id === 3 && v.regular && v.score >= 2)
+  const lead = guitar || pulses.find(v => timeVoices.indexOf(v.id) < rank &&
     (p.free || v.regular || (v.beat / prior > .76 && v.beat / prior < 1.30)))
   let beat = natural, meter = p.meter
   const close = pulses.filter(v => v.regular && Math.abs(v.span - prior * meter) < .06 * prior * meter)

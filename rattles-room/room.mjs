@@ -11,6 +11,7 @@ const chordReadout = document.querySelector('#chord');
 const signal = document.querySelector('#signal');
 const stage = createStage(document.querySelector('#stage'));
 const score = createScore(document.querySelector('#score'), document.querySelectorAll('#phases li'));
+const openingPrompt = '도입 · 소리 탐색 중. 지금 기타를 연주하세요.';
 const phaseNames = ['도입', '합류', '변주', '회귀'];
 const startPrompt = '입력을 선택한 뒤 중앙 드럼을 눌러 합주를 시작하세요.';
 let assetsPromise;
@@ -180,10 +181,15 @@ function stop(message = startPrompt) {
 function updatePlayback(session) {
   const now = session.context.currentTime;
   const band = session.band;
+  if (now >= band.downbeat && session.phase == null) {
+    session.phase = 0;
+    status.textContent = openingPrompt;
+  }
+  score.showOpening(now);
   if (band.nextTime < now) band.delay(now + .025 - band.nextTime);
   while (band.nextTime < now + .08) {
     const event = band.advance();
-    for (const note of event.notes) session.play(event.id, note, event.at, event.duration, event.accent, event.hold);
+    for (const note of event.notes) session.play(event.id, note, event.at, event.duration, event.accent * event.gain, event.hold);
     session.events.push(event);
   }
   while (session.events[0]?.at <= now) {
@@ -197,7 +203,7 @@ function updatePlayback(session) {
       session.bpm = bpm;
       if (event.chord) chordReadout.textContent = event.chord.label;
       score.setPhase(event.round);
-      status.textContent = event.round === 0 ? '기타 멜로디를 연주하세요.'
+      status.textContent = event.round === 0 ? openingPrompt
         : `${phaseNames[event.round]} · ${chordReadout.textContent} · ${bpm} BPM`;
     }
   }
@@ -261,7 +267,8 @@ async function start() {
     const { beatSeconds } = session.band;
     stage.countIn(countIn, beatSeconds);
     for (let i = 0; i < 3; i++) session.play(2, 'stick', countIn + i * beatSeconds, 0);
-    status.textContent = '드럼 카운트인 · 96 BPM';
+    score.startOpening(session.band.downbeat, beatSeconds, session.band.openingMeter);
+    status.textContent = `드럼 카운트인 · ${Math.round(60 / beatSeconds)} BPM`;
     session.timer = setInterval(() => updatePlayback(session), 25);
   } catch (error) {
     if (room !== session) return;

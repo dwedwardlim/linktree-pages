@@ -13,9 +13,14 @@ export class Melody {
   active = null;
   pending = null;
 
-  push(midi, at) {
+  push(midi, at, reattack = false) {
     if (this.active && midi === this.active.midi) {
       this.active.end = at;
+      if (reattack) {
+        this.active = { midi, start: at, end: at };
+        this.notes.push(this.active);
+        while (this.notes[0].end < at - 10) this.notes.shift();
+      }
       this.pending = null;
       return;
     }

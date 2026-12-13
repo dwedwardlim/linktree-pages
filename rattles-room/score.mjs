@@ -23,6 +23,7 @@ export function createScore(element, phases) {
 
   let phase = -1;
   let guitarPlan;
+  let openingGrid;
   const pendingGuitar = [];
 
   function clear(track, length = 16) {
@@ -64,6 +65,7 @@ export function createScore(element, phases) {
     cell.toggleAttribute('data-light', event.light);
     if (event.id === 2) {
       move(3, event);
+      openingGrid = null;
       guitarPlan = event.plan;
       for (let i = pendingGuitar.length - 1; i >= 0; i--) {
         if (pendingGuitar[i] >= guitarPlan.barEnd) continue;
@@ -74,6 +76,7 @@ export function createScore(element, phases) {
   }
 
   function markGuitar(at) {
+    if (at < guitarPlan.downbeat) return;
     let step = guitarPlan.steps.length - 1;
     while (step > 0 && guitarPlan.downbeat + slotOffset(guitarPlan, step) > at) step--;
     tracks[3].cells[step].setAttribute('data-note', '');
@@ -84,8 +87,22 @@ export function createScore(element, phases) {
     else markGuitar(at);
   }
 
+  function startOpening(at, beat, meter) {
+    const plan = { downbeat: at, beat, steps: Array(meter * 4), barEnd: at + beat * meter, swing: 0, drift: 0 };
+    openingGrid = plan;
+    guitarPlan = plan;
+    move(3, { bar: -2, step: 0, plan });
+    tracks[3].cursor.removeAttribute('data-current');
+  }
+
+  function showOpening(time) {
+    if (!openingGrid || time < openingGrid.downbeat) return;
+    const step = Math.floor((time - openingGrid.downbeat) * 4 / openingGrid.beat);
+    if (step < openingGrid.steps.length) move(3, { bar: -2, step, plan: openingGrid });
+  }
+
   function reset() {
-    guitarPlan = null;
+    guitarPlan = openingGrid = null;
     pendingGuitar.length = 0;
     for (const track of tracks) {
       track.bar = -1;
@@ -95,5 +112,5 @@ export function createScore(element, phases) {
   }
 
   reset();
-  return { setPhase, showStep, guitarNote, reset };
+  return { setPhase, showStep, guitarNote, startOpening, showOpening, reset };
 }

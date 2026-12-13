@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LiveBand } from './rattles-room/live-band.mjs';
+import { localClock } from './rattles-room/ver4-band.mjs';
 
 function until(band, time, afterStep = () => {}) {
   const moves = [];
@@ -29,31 +30,103 @@ function phrase(band, origin, notes, lengths) {
   }
 }
 
-test('the drummer starts alone and the guitar grounds two distinct backing harmonies', () => {
-  const band = new LiveBand();
+function seeded(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+}
+
+test('each take picks its own entrance, tempi and meters; the guitarist can join on the first beat', () => {
+  const firstIn = new Set();
+  const tempi = new Set();
+  for (let seed = 1; seed <= 24; seed++) {
+    const band = new LiveBand(seeded(seed * 0x1234567));
+    band.start(0);
+    assert.equal(new Set(band.players.map(player => player.meter)).size, 3);
+    assert.equal(new Set(band.players.map(player => player.bpm)).size, 3);
+    assert.equal(new Set(band.players.map(player => player.at)).size, 3);
+    firstIn.add(band.nextPlayer.id);
+    tempi.add(band.beatSeconds);
+    const beat = band.downbeat;
+    band.input(69, .13, beat);
+    assert.equal(band.input(69, .13, beat + .02)?.midi, 69);
+  }
+  assert.equal(firstIn.size, 3);
+  assert.ok(tempi.size > 3);
+});
+
+test('a fresh picking attack on the same pitch reaches the band as a new event', () => {
+  const band = new LiveBand(seeded(12));
   band.start(0);
-  const opening = until(band, 3.1);
-  assert.ok(opening.some(event => event.id === 2 && event.notes.length));
-  assert.ok(opening.every(event => event.id === 2 || !event.notes.length));
-  phrase(band, 3.13, [64,60,67,69], [.19,.22,.23,1.0]);
-  const first = until(band, 6.7);
+  const start = band.downbeat + .1;
+  for (let i = 0; i < 15; i++) band.input(64, .05, start + i * .02);
+  assert.equal(band.history.filter(event => event.id === 3).length, 1);
+  assert.equal(band.input(64, .20, start + .3)?.midi, 64);
+  assert.equal(band.history.filter(event => event.id === 3).length, 2);
+});
+
+test('the kit only follows a guitar pulse after consistent accent and beat evidence', () => {
+  const at = 10.7;
+  const regular = Array.from({length: 20}, (_, index) => ({
+    id: 3, at: index * .5 + 1, age: at - (index * .5 + 1), accent: index % 5 === 0 ? 1.18 : .81,
+  })).reverse();
+  const kit = () => ({ id: 2, meter: 4, bpm: 96, bar: 4, free: false, plan: { beat: .625, speed: 1 } });
+  const chosen = kit();
+  assert.equal(localClock(chosen, regular, at, 1).source, 3);
+  assert.equal(chosen.meter, 5);
+  assert.ok(Math.abs(chosen.bpm - 120) < 1);
+  assert.notEqual(localClock(kit(), regular.slice(0, 4), at, 1).source, 3);
+});
+
+test('a repeated live 5/4 guitar groove can move the drummer to the new tempo and meter', () => {
+  const band = new LiveBand(seeded(456));
+  band.start(0);
+  const meters = [];
+  const start = band.downbeat + .15;
+  for (let beat = 0; beat < 64; beat++) {
+    const level = beat % 5 === 0 ? .28 : .07;
+    const pitch = [69,72,76,69,76][beat % 5];
+    for (let frame = 0; frame < 25; frame++) {
+      const at = start + beat * .5 + frame * .02;
+      until(band, at, event => {
+        if (event.id === 2 && event.step === 0 && event.plan.source === 3) {
+          const kit = band.players.find(player => player.id === 2);
+          meters.push({ meter: kit.meter, bpm: kit.bpm });
+        }
+      });
+      band.input(frame < 9 ? pitch : null, frame < 9 ? level : 0, at);
+    }
+  }
+  assert.ok(meters.some(kit => kit.meter === 5 && Math.abs(kit.bpm - 120) < 1));
+});
+
+test('the three instruments explore and the guitar grounds two distinct backing harmonies', () => {
+  const band = new LiveBand(seeded(456));
+  band.start(0);
+  const intro = band.downbeat;
+  const opening = until(band, intro + 1.2);
+  assert.ok([0,1,2].every(id => opening.some(event => event.id === id && event.notes.length)));
+  assert.equal(band.harmony, null);
+  phrase(band, intro + 1.25, [69,60,64,69], [.38,.38,.38,2.9]);
+  const first = until(band, intro + 7.0);
   assert.equal(band.harmony.root, 9);
   assert.ok(first.some(e => e.id === 0 && e.notes.length));
   assert.ok(first.some(e => e.id === 1 && e.notes.length));
   assert.ok(first.every(e => e.id !== 3));
-  phrase(band, 6.8, [65,69,72,65], [.5,.21,.27,1.14]);
-  until(band, 10.1);
+  phrase(band, intro + 7.1, [65,69,72,65], [.55,.40,.45,3.0]);
+  until(band, intro + 13.2);
   assert.equal(band.harmony.root, 5);
   const held = band.harmony;
-  until(band, 14.0);
+  until(band, intro + 19);
   assert.equal(band.harmony, held);
 });
 
 test('the ver.4 phrasing progresses to variation and return without ending the live session', () => {
-  const band = new LiveBand();
+  const band = new LiveBand(seeded(789));
   band.start(0);
-  phrase(band, 3, [64,60,67,69], [.19,.22,.23,1.0]);
-  const events = until(band, 49);
+  phrase(band, band.downbeat + .1, [69,60,64,69], [.38,.38,.38,2.9]);
+  const events = until(band, 88);
   assert.ok(events.some(e => e.round === 2 && e.notes.length));
   assert.ok(events.some(e => e.round === 3 && e.notes.length));
   assert.ok(events.some(e => e.id === 0 && e.plan.source === 2));
