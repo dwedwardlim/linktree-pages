@@ -2,10 +2,10 @@ const pitchClass = midi => (midi % 12 + 12) % 12;
 const names = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 const qualities = [
   ['', [0, 4, 7]], ['m', [0, 3, 7]], ['maj7', [0, 4, 7, 11]],
-  ['m7', [0, 3, 7, 10]], ['7', [0, 4, 7, 10]],
+  ['m7', [0, 3, 7, 10]], ['7', [0, 4, 7, 10]], ['m7♭5', [0, 3, 6, 10]],
 ];
 const chords = names.flatMap((name, root) => qualities.map(([suffix, intervals]) => ({
-  root, label: name + suffix, notes: intervals.map(interval => pitchClass(root + interval)),
+  root, label: name + suffix, quality: suffix, notes: intervals.map(interval => pitchClass(root + interval)),
 })));
 
 export class Melody {
@@ -75,6 +75,7 @@ export function chooseChord(notes, at, beat, downbeat, previous = null, heardThr
   for (const candidate of chords) {
     // Require melodic evidence for at least two chord tones when establishing a harmony.
     if (candidate.notes.filter(note => weights[note] >= .09).length < 2) continue;
+    if (candidate.quality === 'm7♭5' && (weights[candidate.notes[1]] < .09 || weights[candidate.notes[2]] < .18)) continue;
     const value = score(candidate);
     if (value > bestScore) {
       best = candidate;

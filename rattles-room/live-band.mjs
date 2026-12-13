@@ -2,7 +2,7 @@ import { Melody, chooseChord } from './music.mjs';
 import {
   decideHit, drumPattern, hearSwing, heardAccents, isCymbal, learnComp, listen, listeningDelay,
   localClock, maxPhraseBars, near, nextCymbal, openingAccents, openingComp, phraseComplete,
-  planBassRiff, slotOffset,
+  chord, followPianoChord, pianoColour, planBassRiff, slotOffset, supportedPianoChord,
 } from './ver4-band.mjs';
 
 const tempoBands = [[80,83,86,89], [93,96,99,102], [107,110,113,116], [120,123,126,128]];
@@ -175,18 +175,24 @@ export class LiveBand {
       plan.kicks = player.free ? openingAccents(length) : heardAccents(heard, 2, meter, beat, at);
     } else {
       const comp = player.comp;
-      if (!comp || comp.round !== this.section || comp.meter !== meter || comp.index >= 4) {
-        const learned = this.harmony ? learnComp(heard, meter, beat, at) : null;
-        const reprised = this.section === 3 ? player.openingComp?.[meter] : null;
-        const slots = reprised ?? learned ?? openingComp(player, length);
-        player.comp = { slots, round: this.section, meter, index: 0 };
+      if (!comp || comp.round !== this.section || comp.meter !== meter || comp.index >= 4 ||
+          (this.harmony && !comp.degrees)) {
+        const reprise = this.section === 3 ? player.openingComp?.[meter] : null;
+        const tonic = reprise?.tonic ?? this.harmony?.root;
+        const phrase = heard.filter(event => event.age <= 2.25 * meter * beat);
+        const arranged = reprise ?? (this.harmony
+          ? { ...learnComp(phrase, tonic, meter, beat, at, this.random), tonic }
+          : { slots: openingComp(player, length) });
+        player.comp = { ...arranged, meter, round: this.section, index: 0 };
         if (this.harmony && this.section === 1) {
           player.openingComp ??= {};
-          player.openingComp[meter] ??= slots;
+          player.openingComp[meter] ??= arranged;
         }
       }
-      const { slots } = player.comp;
-      plan.comp = player.comp.index++ % 2 === 0 ? [0, ...slots.slice(1)] : slots;
+      const { slots, degrees, tonic, index } = player.comp;
+      player.comp.index++;
+      plan.comp = index % 2 === 0 ? [0, ...slots.slice(1)] : slots;
+      plan.phraseChord = degrees ? chord(tonic, degrees[index]) : null;
     }
     return plan;
   }
@@ -244,12 +250,20 @@ export class LiveBand {
       if (plan.cymbal === 'R') notes = notes.map(note => note === 'H' ? 'R' : note);
     } else if (this.harmony) {
       const joining = !player.current;
-      const revoice = plan.chord !== this.harmony;
-      plan.chord = this.harmony;
       if (id === 0) {
-        if (!plan.bassRiff || revoice) plan.bassRiff = planBassRiff(player, plan);
+        const response = this.history.findLast(event =>
+          event.id === 1 && event.guide === this.harmony && event.at <= at - listeningDelay);
+        if (!plan.bassRiff || plan.guide !== this.harmony || plan.response !== response) {
+          const heard = listen(this.history, id, at - listeningDelay, 4.4 * plan.beat * plan.meter);
+          const target = followPianoChord(this.harmony, response?.chord, heard, at, plan.beat, plan.meter);
+          const revoice = plan.chord !== target;
+          plan.chord = target;
+          plan.guide = this.harmony;
+          plan.response = response;
+          if (!plan.bassRiff || revoice) plan.bassRiff = planBassRiff(player, plan, this.random);
+        }
         const riff = plan.bassRiff[step];
-        if (riff || joining) notes = [joining ? near(36, this.harmony.root) : riff.note];
+        if (riff || joining) notes = [joining ? near(36, plan.chord.root) : riff.note];
         if (riff?.sixteenth) hold = slotOffset(plan, step + 1) - slotOffset(plan, step);
         if (!notes.length && plan.round === 2 && step % 4 === 2 && at - player.lastAttack > 1.5 * duration) {
           const heard = listen(this.history, id, at - listeningDelay, 2 * plan.beat);
@@ -260,12 +274,20 @@ export class LiveBand {
         }
         if (notes.length) player.lastAttack = at;
       } else {
+        const heard = listen(this.history, id, at - listeningDelay, 2 * plan.beat);
+        const target = supportedPianoChord(this.harmony, plan.phraseChord, heard, plan.beat);
+        if (!plan.colour || plan.guide !== this.harmony || plan.chord !== target) {
+          plan.guide = this.harmony;
+          plan.chord = target;
+          plan.colour = pianoColour(target, heard, plan.beat, player.lastColour, this.random);
+          player.lastColour = plan.colour.name;
+        }
         if (joining && !plan.comp.includes(step)) plan.comp = [...plan.comp, step].sort((a, b) => a - b);
         const hit = decideHit(player, plan, step, this.history, at, duration);
         notes = hit.notes;
         hold = hit.hold;
       }
-      if (notes.length) player.current = this.harmony;
+      if (notes.length) player.current = plan.chord;
     } else {
       notes = this.probe(player, plan, step, at);
       if (notes.length) {
@@ -278,7 +300,8 @@ export class LiveBand {
     const accent = (.96 + .08 * this.random()) * weight;
     const gain = !this.harmony && id !== 2 ? .68 : 1;
     if (notes.length) this.history.push({ id, at, hold: hold ?? duration * [2.2, 2.7, 1][id], accent,
-      pitches: id === 2 ? [] : notes, drum: id === 2 ? notes[0] : null, kick: id === 2 && notes.includes('K') });
+      pitches: id === 2 ? [] : notes, drum: id === 2 ? notes[0] : null, kick: id === 2 && notes.includes('K'),
+      ...(id === 1 && this.harmony ? { guide: this.harmony, chord: plan.chord } : {}) });
     if (++player.step === plan.steps.length) {
       player.at = plan.barEnd;
       player.bar++;

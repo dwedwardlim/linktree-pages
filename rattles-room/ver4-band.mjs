@@ -2,6 +2,19 @@ const range = count => Array.from({ length: count }, (_, i) => i)
 const pick = items => items[Math.floor(Math.random() * items.length)]
 const pc = note => (note % 12 + 12) % 12
 const beatsToSteps = 4
+const noteNames = 'C D♭ D E♭ E F G♭ G A♭ A B♭ B'.split(' ')
+const chordTypes = {
+  0: [[0,3,7,10], 'm7'], 1: [[0,4,7,11], 'maj7'],
+  2: [[0,3,6,10], 'm7♭5'], 3: [[0,4,7,11], 'maj7'],
+  5: [[0,3,7,10], 'm7'], 7: [[0,4,7,10], '7'],
+  8: [[0,4,7,11], 'maj7'], 10: [[0,4,7,10], '7']
+}
+
+export function chord(key, degree) {
+  const root = pc(key + degree)
+  const [intervals, quality] = chordTypes[degree]
+  return { root, notes: intervals.map(interval => pc(root + interval)), label: noteNames[root] + quality, quality }
+}
 export const listeningDelay = .13
 const meters = [3, 4, 5, 6, 7]
 
@@ -85,11 +98,9 @@ export function decideHit(p,plan,step,history,at,dt){
     const first = step === plan.comp[0]
     const respond = answer && at >= (p.heldUntil ?? 0) && !plan.comp.some(slot => Math.abs(slot - step) <= 1)
     if (plan.round === opening ? planned : first || (planned && !leaveRoom) || respond) {
-      const c = plan.chord
       const low=heard.find(e=>e.id===0 && e.age<beat)
       const guitar=partner[0]?.age<beat?partner[0].pitches[0]:90
-      const useColor = plan.round === developing && step === plan.comp.at(-1)
-      const tones = useColor ? [...c.notes, pc(c.notes[0] + 2)] : c.notes
+      const tones = plan.colour.notes
       notes=tones.filter(n=>!low||n!==pc(low.pitches[0])).map((n,i)=>{
         const target=p.voicing?.[i]??(55+i*3)
         const midi=near(Math.max(53,Math.min(65,target)),n)
@@ -140,7 +151,7 @@ export function openingComp(player, length) {
   return [entrance, middle, last]
 }
 
-export function learnComp(heard, meter, beat, downbeat) {
+export function learnComp(heard, key, meter, beat, downbeat, random = Math.random) {
   const step = beat / beatsToSteps
   const length = meter * beatsToSteps
   const rhythm = heard.filter(event => event.id === 0 || event.kick)
@@ -150,11 +161,52 @@ export function learnComp(heard, meter, beat, downbeat) {
   }, 0)
   const half = Math.floor(meter / 2) * beatsToSteps
   const quietest = options => options.reduce((a, b) => occupied(a) <= occupied(b) ? a : b)
-  return [quietest([2, 0, 3]), quietest([half + 2, half, half + 3])]
+  const slots = [quietest([2, 0, 3]), quietest([half + 2, half, half + 3])]
+  const alternatives = [8, 5, 3, 10, 7, 1, 2]
+  const voices = heard.filter(event => event.id === 0 || event.id === 3)
+  const support = degree => {
+    const tones = chord(key, degree).notes
+    return voices.reduce((total, event) => total + event.pitches.filter(note => tones.includes(pc(note))).length * event.accent, 0)
+  }
+  const answer = alternatives.reduce((a,b) => support(a) >= support(b) ? a : b)
+  // Keep the first answer grounded in what was played, then allow a
+  // predominant–dominant turnaround or a move to the relative major.
+  const endings = [[2,7], [5,10], [1,7], [10,3], [0,answer]]
+    .filter(([degree]) => degree !== answer)
+  const ending = endings.map(pair => ({pair, weight: support(pair[0]) + support(pair[1]) + random()*3}))
+    .sort((a,b) => b.weight-a.weight)[0].pair
+  return { slots, degrees:[0, answer, ...ending] }
 }
 
+export function pianoColour(c, heard, beat, prior, random = Math.random) {
+  const root = c.notes[0]
+  const options = {
+    '': [['(add9)', 2], ['', null]],
+    m: [['m(add9)', 2], ['m(add11)', 5], ['m', null]],
+    m7: [['m9',2],['m11',5],['m7',null]],
+    maj7: [['maj9',2],['maj7(♯11)',6],['maj7',null]],
+    '7': [['9',2],['13',9],['7(♭9)',1]],
+    'm7♭5': [['m7♭5',null],['m7♭5(11)',5]]
+  }[c.quality]
+  const melody = heard.filter(e => e.id === 3 && e.age < 2 * beat)
+  const rank = ([name, interval]) => {
+    let weight = random() * .7 - (prior === name ? .65 : 0)
+    if (interval == null) return weight - .32
+    const pitch = pc(root + interval)
+    for (const e of melody) {
+      const d = pc(e.pitches[0] - pitch)
+      if (d === 0) weight += e.accent
+      if (d === 1 || d === 11) weight -= .65 * e.accent
+    }
+    return weight
+  }
+  const [name, interval] = options.map(option => ({option, score:rank(option)}))
+    .sort((a,b) => b.score-a.score)[0].option
+  const notes = interval == null ? c.notes : [...c.notes, pc(root + interval)]
+  return { name, label:noteNames[root]+name, notes }
+}
 
-export function planBassRiff(player, plan) {
+export function planBassRiff(player, plan, random = Math.random) {
   player.riff ??= {
     offbeat: pick([2, 3]),
     variation: pick(range(4)),
@@ -183,15 +235,65 @@ export function planBassRiff(player, plan) {
   const [root, third, fifth, seventh = fifth] = plan.chord.notes
   const lowRoot = near(36, root)
   const intervals = [0, pc(third - root), pc(fifth - root), pc(seventh - root) - 12, 12]
+  // Answer a low attack in the upper octave. Leave the downbeat and
+  // drum accents low, and keep high notes separated by a lower hit.
+  const candidates = slots.filter((slot,i) => i && slot % 4 !== 0 && !shared.includes(slot))
+  const lifts = new Set()
+  if (candidates.length && (plan.round === developing || random() < .78)) {
+    const first = candidates[Math.floor(random() * candidates.length)]
+    lifts.add(first)
+    const later = candidates.filter(slot => Math.abs(slots.indexOf(slot)-slots.indexOf(first)) > 1)
+    if (later.length && plan.round === developing && random() < .58) lifts.add(later[Math.floor(random() * later.length)])
+  }
   const riff = []
   slots.forEach((slot, i) => {
     let degree = i === 0 ? degrees[0] : degrees[1 + (i - 1) % 3]
     if (i === slots.length - 1 && plan.round === developing && player.bar % 2 === 1) degree = degree === 1 ? 2 : 1
     if (shared.includes(slot)) degree = slot === 0 ? 0 : 2
-    riff[slot] = { note: lowRoot + intervals[degree], sixteenth: slots[i + 1] === slot + 1 }
+    const previous = riff[slots[i-1]]?.note
+    let note = lowRoot + intervals[degree]
+    if (lifts.has(slot)) {
+      note = previous <= 42 ? previous + 12 : lowRoot + 12
+    } else if (previous >= lowRoot + 12 && degree === 4) note = lowRoot
+    riff[slot] = { note, sixteenth: slots[i + 1] === slot + 1 }
   })
   return riff
 }
+
+export function supportedPianoChord(guide, answer, heard, beat) {
+  if (!answer || answer.label === guide.label) return guide;
+  const melody = heard.filter(event => event.id === 3 && event.age < 2 * beat && event.pitches.length);
+  const tones = new Set(melody.map(event => pc(event.pitches[0])));
+  if (tones.size < 2) return guide;
+  const compatible = event => answer.notes.includes(pc(event.pitches[0])) ||
+    (!guide.notes.includes(pc(event.pitches[0])) && event.held < .32 * beat);
+  return melody.every(compatible) ? answer : guide;
+}
+
+// Leave speculative chords to the piano until the bass has heard their shell.
+export function followPianoChord(guide, answer, heard, at, beat, meter) {
+  if (!answer || answer.label === guide.label) return guide;
+  const span = beat * meter;
+  const piano = heard.filter(event => event.id === 1 && event.pitches.length >= 3 && event.age < 4.4 * span);
+  const matches = (events, chord) => {
+    const pitches = new Set(events.flatMap(event => event.pitches.map(pc)));
+    return pitches.has(chord.notes[1]) && pitches.has(chord.notes.at(-1)) &&
+      chord.notes.filter(note => pitches.has(note)).length >= 3;
+  };
+  const sameBar = piano.filter(event => event.at >= at - .78 * span);
+  if (matches(sameBar, answer) && !matches(sameBar, guide)) return answer;
+  if (guide.quality === 'm' || guide.quality === 'm7') {
+    for (const index of [2, 4, 3, 1]) {
+      const phrase = piano.filter(event => {
+        const offset = event.at - (at - index * span);
+        return offset >= -.075 * beat && offset < .94 * span;
+      });
+      if (phrase.some(event => event.accent > 1.06) && matches(phrase, guide)) return guide;
+    }
+  }
+  return matches(sameBar, answer) ? answer : guide;
+}
+
 
 // Swing runs from 0 (even eighths) to 1 (triplet subdivision).
 // The quarter-note boundaries stay fixed as the offbeat moves.
