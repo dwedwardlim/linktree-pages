@@ -79,7 +79,7 @@ export class LiveBand {
     const notes = shuffle(Array.from({ length: 12 }, (_, note) => note), this.random);
     this.players = ids.map((id, index) => ({
       id, bpm: bands[index][Math.floor(this.random() * bands[index].length)],
-      meter: meters[index], probePitch: notes[index], swing: 0, shuffle: false,
+      meter: meters[index], openingRoot: notes[index], swing: 0, shuffle: false,
       bar: 0, step: 0, lastAttack: -Infinity, free: true, feelTarget: 0, feelBars: 0,
     }));
     const kit = this.players.find(player => player.id === 2);
@@ -194,20 +194,33 @@ export class LiveBand {
       plan.comp = index % 2 === 0 ? [0, ...slots.slice(1)] : slots;
       plan.phraseChord = degrees ? chord(tonic, degrees[index]) : null;
     }
+    if (!this.harmony && player.id !== 2) plan.openingTones = chord(player.openingRoot, 0).notes;
     return plan;
   }
 
-  probe(player, plan, step, at) {
-    const tentative = player.id === 0 ? [0, Math.floor(plan.meter / 2) * 4 + 2] : plan.comp;
-    if (!tentative.includes(step)) return [];
-    const recent = listen(this.history, player.id, at - listeningDelay, plan.beat * 1.25);
+  openingLine(player, plan, step, at) {
+    const bass = player.id === 0;
+    const spacing = bass ? 4 : 6;
+    const statement = step % spacing === 0;
+    const pickup = bass ? step % 4 === 2 && (step % 8 === 6 || plan.kicks.includes(step))
+      : plan.comp.includes(step) && Math.min(step % spacing, spacing - step % spacing) > 1;
+    if (!statement && !pickup) return [];
+
+    const recent = listen(this.history, player.id, at - listeningDelay, plan.beat);
     const guitar = recent.filter(event => event.id === 3);
-    if (guitar.length >= 2) return [];
-    const anchor = guitar[0]?.pitches[0] ?? player.probePitch;
-    const interval = step && !guitar.length ? 7 : 0;
-    const target = player.id === 0 ? 36 : 57;
-    const note = near(target, (anchor + interval) % 12);
-    return [note];
+    if (!statement && guitar.length >= 2) return [];
+
+    const phraseStep = Math.floor(step / spacing);
+    const tones = plan.openingTones;
+    const ownNote = tones[(phraseStep + player.bar % 2) % tones.length];
+    // Keep the main line, then answer a recent guitar or partner note between statements.
+    const partner = guitar[0] ?? recent.find(event => event.id !== 2 && event.accent > 1.06);
+    const reply = step !== 0 && (!statement || phraseStep % 2 === 1) ? partner?.pitches[0] : null;
+    const tone = reply == null ? ownNote : reply % 12;
+    const note = near(bass ? 36 : 57, tone);
+    if (bass || !statement || phraseStep % 2 || guitar.length) return [note];
+    const upper = near(65, tones[(phraseStep + player.bar % 2 + 2) % tones.length]);
+    return [note, upper];
   }
 
   advance() {
@@ -263,7 +276,9 @@ export class LiveBand {
           if (!plan.bassRiff || revoice) plan.bassRiff = planBassRiff(player, plan, this.random);
         }
         const riff = plan.bassRiff[step];
-        if (riff || joining) notes = [joining ? near(36, plan.chord.root) : riff.note];
+        const steady = plan.round <= 1 && step % 4 === 0 && at - player.lastAttack >= 1.5 * plan.beat;
+        if (joining || (steady && !riff)) notes = [near(36, plan.chord.root)];
+        else if (riff) notes = [riff.note];
         if (riff?.sixteenth) hold = slotOffset(plan, step + 1) - slotOffset(plan, step);
         if (!notes.length && plan.round === 2 && step % 4 === 2 && at - player.lastAttack > 1.5 * duration) {
           const heard = listen(this.history, id, at - listeningDelay, 2 * plan.beat);
@@ -289,10 +304,10 @@ export class LiveBand {
       }
       if (notes.length) player.current = plan.chord;
     } else {
-      notes = this.probe(player, plan, step, at);
+      notes = this.openingLine(player, plan, step, at);
       if (notes.length) {
         player.lastAttack = at;
-        hold = duration * 1.1;
+        hold = plan.beat * (id === 0 ? (step % 4 === 0 ? .62 : .38) : .85);
       }
     }
     const shared = plan.kicks.includes(step) && (id === 0 || id === 2);

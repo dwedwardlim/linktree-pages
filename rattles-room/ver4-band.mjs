@@ -97,7 +97,8 @@ export function decideHit(p,plan,step,history,at,dt){
     const planned = plan.comp.includes(step)
     const first = step === plan.comp[0]
     const respond = answer && at >= (p.heldUntil ?? 0) && !plan.comp.some(slot => Math.abs(slot - step) <= 1)
-    if (plan.round === opening ? planned : first || (planned && !leaveRoom) || respond) {
+    const steady = plan.round <= 1 && step % 4 === 0 && at - p.lastAttack >= 1.75 * beat
+    if (steady || (plan.round === opening ? planned : first || (planned && !leaveRoom) || respond)) {
       const low=heard.find(e=>e.id===0 && e.age<beat)
       const guitar=partner[0]?.age<beat?partner[0].pitches[0]:90
       const tones = plan.colour.notes

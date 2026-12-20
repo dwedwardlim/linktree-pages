@@ -143,6 +143,41 @@ test('the three instruments explore and the guitar grounds two distinct backing 
   assert.equal(band.harmony, held);
 });
 
+test('dense fleeting guitar notes do not silence the independent opening lines', () => {
+  const band = new LiveBand(() => .24);
+  band.start(0);
+  const opening = [];
+  const end = band.downbeat + 6;
+  for (let frame = 0; ; frame++) {
+    const at = band.downbeat + .01 + frame * .02;
+    if (at >= end) break;
+    opening.push(...until(band, at));
+    const active = frame % 7 < 3;
+    band.input(active ? [69,72,74][Math.floor(frame / 7) % 3] : null, active ? .08 : 0, at);
+  }
+  assert.equal(band.harmony, null);
+  for (const id of [0, 1]) {
+    const line = opening.filter(event => event.id === id && event.notes.length);
+    assert.ok(line.length >= 5, 'opening instrument should keep playing');
+    assert.ok(new Set(line.flatMap(event => event.notes)).size >= 2, 'opening line should have a contour');
+    const attacks = [opening.find(event => event.id === id).at, ...line.map(event => event.at), end];
+    assert.ok(attacks.slice(1).every((at, index) => at - attacks[index] < 1.65), 'opening should avoid multi-beat gaps');
+  }
+});
+
+test('without guitar the opening players keep phrasing as they start to follow the kit', () => {
+  const band = new LiveBand(seeded(456));
+  band.start(0);
+  const events = until(band, band.downbeat + 18);
+  assert.equal(band.harmony, null);
+  for (const id of [0, 1]) {
+    const line = events.filter(event => event.id === id && event.notes.length);
+    assert.ok(line.length >= 16);
+    assert.equal(line[0].plan.source, null);
+    assert.ok(line.some(event => event.plan.source === 2));
+  }
+});
+
 test('the completed backing phrase repeats for eight bars and then ends', () => {
   const band = new LiveBand(seeded(789));
   band.start(0);
